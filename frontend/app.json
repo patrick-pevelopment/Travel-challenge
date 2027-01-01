@@ -2,6 +2,7 @@
   "expo": {
     "name": "Travel Quest RPG",
     "slug": "travel-quest-rpg",
+    "owner": "patrick.lorenz",
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
@@ -12,9 +13,9 @@
         "backgroundColor": "#18222F"
       },
       "permissions": [
-        "CAMERA",
-        "READ_MEDIA_IMAGES",
-        "POST_NOTIFICATIONS"
+        "android.permission.CAMERA",
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.POST_NOTIFICATIONS"
       ]
     },
     "ios": {
@@ -34,7 +35,19 @@
           "cameraPermission": "Um direkt ein Polaroid für deine Quest aufzunehmen."
         }
       ],
-      "expo-notifications"
-    ]
+      "expo-notifications",
+      "@react-native-google-signin/google-signin"
+    ],
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "21e65d03-91bd-427e-825f-7e73357155b4"
+      }
+    },
+    "updates": {
+      "url": "https://u.expo.dev/21e65d03-91bd-427e-825f-7e73357155b4"
+    }
   }
 }
