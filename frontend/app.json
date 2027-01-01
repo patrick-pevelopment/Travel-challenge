@@ -1,0 +1,40 @@
+{
+  "expo": {
+    "name": "Travel Quest RPG",
+    "slug": "travel-quest-rpg",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "android": {
+      "package": "com.travelquest.rpg",
+      "adaptiveIcon": {
+        "backgroundColor": "#18222F"
+      },
+      "permissions": [
+        "CAMERA",
+        "READ_MEDIA_IMAGES",
+        "POST_NOTIFICATIONS"
+      ]
+    },
+    "ios": {
+      "bundleIdentifier": "com.travelquest.rpg",
+      "supportsTablet": false
+    },
+    "web": {
+      "bundler": "metro"
+    },
+    "plugins": [
+      "expo-secure-store",
+      "expo-sqlite",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Für optionale Polaroid-Erinnerungen zu deinen Quests.",
+          "cameraPermission": "Um direkt ein Polaroid für deine Quest aufzunehmen."
+        }
+      ],
+      "expo-notifications"
+    ]
+  }
+}

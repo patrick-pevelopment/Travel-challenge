@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+venv/
+.venv/
+backend/.local_storage/
+
+# Node / Expo / React Native
+node_modules/
+frontend/.expo/
+frontend/dist/
+frontend/web-build/
+frontend/android/build/
+frontend/ios/build/
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.orig.*
+
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+backend/.env
+backend/.env.cloudrun.yaml
+frontend/.env
+google-services.json
+GoogleService-Info.plist
+service-account*.json
+
+# IDE & OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

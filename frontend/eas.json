@@ -1,0 +1,37 @@
+{
+  "cli": {
+    "version": ">= 13.0.0"
+  },
+  "build": {
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "channel": "ai-draft",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://travel-quest-backend-6r67bz3vsa-ey.a.run.app/api/v1"
+      }
+    },
+    "preview": {
+      "distribution": "internal",
+      "channel": "develop",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://travel-quest-backend-6r67bz3vsa-ey.a.run.app/api/v1"
+      }
+    },
+    "production": {
+      "channel": "main",
+      "android": {
+        "buildType": "app-bundle"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://travel-quest-backend-6r67bz3vsa-ey.a.run.app/api/v1"
+      }
+    }
+  }
+}

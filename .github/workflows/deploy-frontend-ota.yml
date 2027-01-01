@@ -1,0 +1,125 @@
+name: Frontend OTA Update (Fast Expo Publish)
+
+on:
+  push:
+    branches:
+      - ai-draft
+      - develop
+      - main
+    paths:
+      - 'frontend/**'
+      - '!frontend/.eas/**'
+      - '.github/workflows/deploy-frontend-ota.yml'
+  pull_request:
+    branches:
+      - develop
+      - main
+    paths:
+      - 'frontend/**'
+      - '!frontend/.eas/**'
+      - '.github/workflows/deploy-frontend-ota.yml'
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: 'Ziel-EAS-Branch fuer das OTA-Update'
+        required: true
+        default: 'ai-draft'
+        type: choice
+        options:
+          - ai-draft
+          - develop
+          - main
+
+concurrency:
+  group: frontend-ota-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-and-publish-ota:
+    name: Typecheck & Publish Expo OTA (Android)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Resolve Target Branch & API URL
+        id: target
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TARGET_BRANCH="${{ inputs.branch }}"
+          else
+            TARGET_BRANCH="${{ github.ref_name }}"
+          fi
+
+          if [ "$TARGET_BRANCH" = "main" ]; then
+            API_URL="${{ vars.EXPO_PUBLIC_API_URL_PROD }}"
+            if [ -z "$API_URL" ]; then
+              API_URL="https://travel-quest-backend-6r67bz3vsa-ey.a.run.app/api/v1"
+            fi
+            GOOGLE_WEB_CLIENT_ID="${{ vars.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID_PROD }}"
+          else
+            API_URL="${{ vars.EXPO_PUBLIC_API_URL_DEV }}"
+            if [ -z "$API_URL" ]; then
+              API_URL="https://travel-quest-backend-6r67bz3vsa-ey.a.run.app/api/v1"
+            fi
+            GOOGLE_WEB_CLIENT_ID="${{ vars.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID_DEV }}"
+          fi
+
+          echo "branch=$TARGET_BRANCH" >> "$GITHUB_OUTPUT"
+          echo "api_url=$API_URL" >> "$GITHUB_OUTPUT"
+          echo "google_web_client_id=$GOOGLE_WEB_CLIENT_ID" >> "$GITHUB_OUTPUT"
+          echo "Target EAS branch: $TARGET_BRANCH"
+          echo "Target API URL: $API_URL"
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: 'frontend/package-lock.json'
+
+      - name: Install Frontend Dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Run Frontend Typecheck
+        working-directory: frontend
+        run: npm run typecheck
+
+      - name: Verify EXPO_TOKEN Secret
+        if: github.event_name != 'pull_request'
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::GitHub Secret EXPO_TOKEN fehlt. Bitte unter GitHub Repo -> Settings -> Secrets and variables -> Actions anlegen (Token erstellen unter https://expo.dev/accounts/patrick.lorenz/settings/access-tokens)."
+            exit 1
+          fi
+
+      - name: Publish Expo OTA Update (Android)
+        if: github.event_name != 'pull_request'
+        working-directory: frontend
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          EXPO_PUBLIC_API_URL: ${{ steps.target.outputs.api_url }}
+          GOOGLE_WEB_CLIENT_ID_OVERRIDE: ${{ steps.target.outputs.google_web_client_id }}
+        run: |
+          if [ -n "$GOOGLE_WEB_CLIENT_ID_OVERRIDE" ]; then
+            export EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID_OVERRIDE"
+          fi
+
+          COMMIT_MSG=$(git log -1 --pretty=%s)
+          npx --yes eas-cli@latest update \
+            --branch "${{ steps.target.outputs.branch }}" \
+            --platform android \
+            --message "$COMMIT_MSG" \
+            --non-interactive
+
+          {
+            echo "### Expo OTA Update veröffentlicht"
+            echo "- **Branch / Channel:** \`${{ steps.target.outputs.branch }}\`"
+            echo "- **Plattform:** Android"
+            echo "- **API URL:** \`${{ steps.target.outputs.api_url }}\`"
+            echo "- **Commit:** \`${GITHUB_SHA:0:7}\` – $COMMIT_MSG"
+          } >> "$GITHUB_STEP_SUMMARY"
