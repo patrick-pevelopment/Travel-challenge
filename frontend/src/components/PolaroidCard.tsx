@@ -1,8 +1,9 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { theme } from "../theme";
 import type { FeedEventOut } from "../types/api";
 import { AvatarBadge } from "./AvatarBadge";
+import { ImageLightboxModal } from "./ImageLightboxModal";
 
 const QUICK_EMOJIS = ["🔥", "😂", "👏", "🍜"];
 
@@ -26,6 +27,15 @@ function formatTime(iso: string): string {
 }
 
 export const PolaroidCard: React.FC<Props> = ({ event, onToggleReaction }) => {
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [imageLoadFailed, setImageLoadFailed] = useState(false);
+
+  const imageUri = event.polaroid_url || event.original_local_uri;
+
+  useEffect(() => {
+    setImageLoadFailed(false);
+  }, [imageUri]);
+
   // System Events (Level-Up, Loot Redeemed, Member Joined)
   if (event.event_type !== "quest_completed") {
     const icon =
@@ -48,7 +58,6 @@ export const PolaroidCard: React.FC<Props> = ({ event, onToggleReaction }) => {
     );
   }
 
-  const imageUri = event.polaroid_url || event.original_local_uri;
   const reactionsByEmoji = new Map(event.reactions.map((r) => [r.emoji, r]));
 
   return (
@@ -85,10 +94,36 @@ export const PolaroidCard: React.FC<Props> = ({ event, onToggleReaction }) => {
       </View>
 
       {imageUri ? (
-        <View style={styles.photoWrapper}>
-          <Image source={{ uri: imageUri }} style={styles.photo} resizeMode="cover" />
-        </View>
+        imageLoadFailed ? (
+          <View style={styles.photoFallback}>
+            <Text style={styles.photoFallbackText}>
+              🖼️ Foto konnte nicht geladen werden – zum Aktualisieren nach unten ziehen
+            </Text>
+          </View>
+        ) : (
+          <Pressable
+            style={styles.photoWrapper}
+            onPress={() => setLightboxOpen(true)}
+            accessibilityLabel="Polaroid vergrößern"
+          >
+            <Image
+              source={{ uri: imageUri }}
+              style={styles.photo}
+              resizeMode="cover"
+              onError={() => setImageLoadFailed(true)}
+            />
+          </Pressable>
+        )
       ) : null}
+
+      <ImageLightboxModal
+        visible={lightboxOpen}
+        imageUri={imageUri || null}
+        title={event.quest_title || "Quest abgeschlossen"}
+        subtitle={`${event.character_name} · ${formatTime(event.synced_at)}`}
+        note={event.note}
+        onClose={() => setLightboxOpen(false)}
+      />
 
       <View style={styles.body}>
         <Text style={styles.questTitle}>{event.quest_title || "Quest abgeschlossen"}</Text>
@@ -215,6 +250,21 @@ const styles = StyleSheet.create({
   photo: {
     width: "100%",
     aspectRatio: 4 / 3,
+  },
+  photoFallback: {
+    borderRadius: theme.radius.sm,
+    backgroundColor: "#EAE4D8",
+    paddingVertical: 28,
+    paddingHorizontal: 16,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 12,
+  },
+  photoFallbackText: {
+    color: theme.colors.inkMuted,
+    fontSize: 12.5,
+    fontWeight: "600",
+    textAlign: "center",
   },
   body: {
     gap: 8,

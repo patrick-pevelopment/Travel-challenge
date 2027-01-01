@@ -1,10 +1,11 @@
 import * as ImageManipulator from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
   Image,
+  Linking,
   Modal,
   Pressable,
   StyleSheet,
@@ -16,12 +17,15 @@ import { completeQuestApi, updateCompletionApi, uploadPolaroid } from "../api/cl
 import { enqueueOfflineCompletion } from "../offline/db";
 import { theme } from "../theme";
 import type { QuestCompleteResponse, QuestOut } from "../types/api";
+import { PolaroidPreviewOverlay } from "./PolaroidPreviewOverlay";
 
 interface Props {
   visible: boolean;
   campaignId: string;
   quest: QuestOut | null;
   mode: "complete" | "edit";
+  initialNote?: string | null;
+  initialPolaroidUrl?: string | null;
   onClose: () => void;
   onSuccess: (res: QuestCompleteResponse | null, queuedOffline: boolean) => void;
 }
@@ -31,52 +35,117 @@ export const CompleteQuestModal: React.FC<Props> = ({
   campaignId,
   quest,
   mode,
+  initialNote,
+  initialPolaroidUrl,
   onClose,
   onSuccess,
 }) => {
   const [note, setNote] = useState("");
   const [originalUri, setOriginalUri] = useState<string | null>(null);
   const [compressedUri, setCompressedUri] = useState<string | null>(null);
+  const [existingPolaroidUrl, setExistingPolaroidUrl] = useState<string | null>(null);
+  const [pendingPhoto, setPendingPhoto] = useState<{
+    originalUri: string;
+    compressedUri: string;
+  } | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [pickingImage, setPickingImage] = useState(false);
+
+  useEffect(() => {
+    if (visible && quest) {
+      setNote(mode === "edit" ? initialNote || "" : "");
+      setExistingPolaroidUrl(mode === "edit" ? initialPolaroidUrl || null : null);
+      setOriginalUri(null);
+      setCompressedUri(null);
+      setPendingPhoto(null);
+    }
+  }, [visible, quest?.id, mode, initialNote, initialPolaroidUrl]);
+
+  const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
   const resetAndClose = () => {
     setNote("");
     setOriginalUri(null);
     setCompressedUri(null);
+    setExistingPolaroidUrl(null);
+    setPendingPhoto(null);
+    setPickingImage(false);
     onClose();
   };
 
   const pickImage = async (fromCamera: boolean) => {
-    const perm = fromCamera
-      ? await ImagePicker.requestCameraPermissionsAsync()
-      : await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (pickingImage) return;
+    setPickingImage(true);
 
-    if (!perm.granted) {
-      Alert.alert("Berechtigung benötigt", "Bitte erlaube den Zugriff auf Kamera oder Galerie.");
-      return;
+    try {
+      // Temporarily hide the RN <Modal> so its native dialog window doesn't block
+      // the system camera / picker Activity on Android or UIImagePickerController on iOS.
+      await sleep(250);
+
+      let perm = fromCamera
+        ? await ImagePicker.getCameraPermissionsAsync()
+        : await ImagePicker.getMediaLibraryPermissionsAsync();
+
+      if (!perm.granted) {
+        perm = fromCamera
+          ? await ImagePicker.requestCameraPermissionsAsync()
+          : await ImagePicker.requestMediaLibraryPermissionsAsync();
+
+        if (perm.granted) {
+          // Give the OS permission dialog a moment to finish dismissing before launching the intent.
+          await sleep(200);
+        }
+      }
+
+      if (!perm.granted) {
+        const buttons = perm.canAskAgain
+          ? [{ text: "OK" }]
+          : [
+              { text: "Abbrechen", style: "cancel" as const },
+              { text: "Einstellungen", onPress: () => Linking.openSettings() },
+            ];
+        Alert.alert(
+          "Berechtigung benötigt",
+          fromCamera
+            ? "Bitte erlaube den Zugriff auf die Kamera in den App-Einstellungen."
+            : "Bitte erlaube den Zugriff auf deine Galerie in den App-Einstellungen.",
+          buttons
+        );
+        return;
+      }
+
+      const result = fromCamera
+        ? await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.9 })
+        : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 0.9 });
+
+      if (result.canceled || !result.assets?.[0]) return;
+      const asset = result.assets[0];
+
+      // Client-side compression: max 1200px width/height, JPEG 75% (fast upload in Japan!)
+      const resizeAction =
+        asset.width && asset.height && Math.max(asset.width, asset.height) > 1200
+          ? asset.width >= asset.height
+            ? [{ resize: { width: 1200 } }]
+            : [{ resize: { height: 1200 } }]
+          : [];
+
+      const manipulated = await ImageManipulator.manipulateAsync(asset.uri, resizeAction, {
+        compress: 0.75,
+        format: ImageManipulator.SaveFormat.JPEG,
+      });
+      setPendingPhoto({
+        originalUri: asset.uri,
+        compressedUri: manipulated.uri,
+      });
+    } catch (err: any) {
+      const detail = err?.message || "Unbekannter Fehler beim Öffnen der Kamera/Galerie.";
+      Alert.alert(
+        fromCamera ? "Kamera konnte nicht geöffnet werden" : "Galerie konnte nicht geöffnet werden",
+        detail
+      );
+    } finally {
+      setPickingImage(false);
     }
-
-    const result = fromCamera
-      ? await ImagePicker.launchCameraAsync({ quality: 0.9 })
-      : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 0.9 });
-
-    if (result.canceled || !result.assets?.[0]) return;
-    const asset = result.assets[0];
-    setOriginalUri(asset.uri);
-
-    // Client-side compression: max 1200px width/height, JPEG 75% (fast upload in Japan!)
-    const resizeAction =
-      asset.width && asset.height && Math.max(asset.width, asset.height) > 1200
-        ? asset.width >= asset.height
-          ? [{ resize: { width: 1200 } }]
-          : [{ resize: { height: 1200 } }]
-        : [];
-
-    const manipulated = await ImageManipulator.manipulateAsync(asset.uri, resizeAction, {
-      compress: 0.75,
-      format: ImageManipulator.SaveFormat.JPEG,
-    });
-    setCompressedUri(manipulated.uri);
   };
 
   const handleSubmit = async () => {
@@ -128,66 +197,122 @@ export const CompleteQuestModal: React.FC<Props> = ({
   };
 
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={resetAndClose}>
-      <View style={styles.backdrop}>
-        <View style={styles.sheet}>
-          <Text style={styles.heading}>
-            {mode === "edit" ? "Polaroid & Notiz bearbeiten" : "Quest abschließen"}
-          </Text>
-          <Text style={styles.questTitle}>{quest?.title}</Text>
+    <Modal
+      visible={visible && !pickingImage}
+      animationType={pendingPhoto ? "fade" : "slide"}
+      transparent
+      onRequestClose={pendingPhoto ? () => setPendingPhoto(null) : resetAndClose}
+    >
+      {pendingPhoto ? (
+        <PolaroidPreviewOverlay
+          key={pendingPhoto.compressedUri}
+          imageUri={pendingPhoto.compressedUri}
+          questTitle={quest?.title}
+          onAccept={() => {
+            setOriginalUri(pendingPhoto.originalUri);
+            setCompressedUri(pendingPhoto.compressedUri);
+            setPendingPhoto(null);
+          }}
+          onDiscard={() => setPendingPhoto(null)}
+          onPickCamera={() => pickImage(true)}
+          onPickGallery={() => pickImage(false)}
+          disabled={pickingImage || submitting}
+        />
+      ) : (
+        <View style={styles.backdrop}>
+          <View style={styles.sheet}>
+            <Text style={styles.heading}>
+              {mode === "edit" ? "Polaroid & Notiz bearbeiten" : "Quest abschließen"}
+            </Text>
+            <Text style={styles.questTitle}>{quest?.title}</Text>
 
-          <View style={styles.photoRow}>
-            <Pressable style={styles.photoBtn} onPress={() => pickImage(true)}>
-              <Text style={styles.photoBtnText}>📸 Kamera</Text>
-            </Pressable>
-            <Pressable style={styles.photoBtn} onPress={() => pickImage(false)}>
-              <Text style={styles.photoBtnText}>🖼️ Galerie</Text>
-            </Pressable>
-          </View>
-
-          {compressedUri ? (
-            <View style={styles.previewBox}>
-              <Image source={{ uri: compressedUri }} style={styles.previewImg} />
+            <View style={styles.photoRow}>
               <Pressable
-                style={styles.removePhoto}
-                onPress={() => {
-                  setCompressedUri(null);
-                  setOriginalUri(null);
-                }}
+                style={styles.photoBtn}
+                onPress={() => pickImage(true)}
+                disabled={pickingImage || submitting}
               >
-                <Text style={styles.removePhotoText}>✕ Foto entfernen</Text>
+                <Text style={styles.photoBtnText}>📸 Kamera</Text>
+              </Pressable>
+              <Pressable
+                style={styles.photoBtn}
+                onPress={() => pickImage(false)}
+                disabled={pickingImage || submitting}
+              >
+                <Text style={styles.photoBtnText}>🖼️ Galerie</Text>
               </Pressable>
             </View>
-          ) : (
-            <Text style={styles.hint}>Foto & Notiz sind komplett optional – Erinnerungen statt Pflicht!</Text>
-          )}
 
-          <TextInput
-            style={styles.input}
-            placeholder="Kurze Notiz / Erinnerung (optional)..."
-            placeholderTextColor={theme.colors.inkMuted}
-            value={note}
-            onChangeText={setNote}
-            multiline
-            maxLength={500}
-          />
+            {compressedUri || existingPolaroidUrl ? (
+              <View style={styles.previewBox}>
+                {compressedUri ? (
+                  <>
+                    <Pressable
+                      onPress={() =>
+                        setPendingPhoto({
+                          originalUri: originalUri || compressedUri,
+                          compressedUri,
+                        })
+                      }
+                    >
+                      <Image source={{ uri: compressedUri }} style={styles.previewImg} />
+                    </Pressable>
+                    <Pressable
+                      style={styles.removePhoto}
+                      onPress={() => {
+                        setCompressedUri(null);
+                        setOriginalUri(null);
+                      }}
+                    >
+                      <Text style={styles.removePhotoText}>✕ Foto entfernen</Text>
+                    </Pressable>
+                  </>
+                ) : (
+                  <>
+                    <Image
+                      source={{ uri: existingPolaroidUrl || undefined }}
+                      style={styles.previewImg}
+                      resizeMode="cover"
+                    />
+                    <View style={styles.removePhoto}>
+                      <Text style={styles.existingPhotoHint}>
+                        Aktuelles Polaroid – oben neues Foto wählen zum Ersetzen
+                      </Text>
+                    </View>
+                  </>
+                )}
+              </View>
+            ) : (
+              <Text style={styles.hint}>Foto & Notiz sind komplett optional – Erinnerungen statt Pflicht!</Text>
+            )}
 
-          <View style={styles.actions}>
-            <Pressable style={styles.cancelBtn} onPress={resetAndClose} disabled={submitting}>
-              <Text style={styles.cancelText}>Abbrechen</Text>
-            </Pressable>
-            <Pressable style={styles.submitBtn} onPress={handleSubmit} disabled={submitting}>
-              {submitting ? (
-                <ActivityIndicator color="#FFFFFF" />
-              ) : (
-                <Text style={styles.submitText}>
-                  {mode === "edit" ? "Speichern" : `Abschließen (+${quest?.potential_xp_for_me ?? quest?.base_xp ?? 0} XP)`}
-                </Text>
-              )}
-            </Pressable>
+            <TextInput
+              style={styles.input}
+              placeholder="Kurze Notiz / Erinnerung (optional)..."
+              placeholderTextColor={theme.colors.inkMuted}
+              value={note}
+              onChangeText={setNote}
+              multiline
+              maxLength={500}
+            />
+
+            <View style={styles.actions}>
+              <Pressable style={styles.cancelBtn} onPress={resetAndClose} disabled={submitting}>
+                <Text style={styles.cancelText}>Abbrechen</Text>
+              </Pressable>
+              <Pressable style={styles.submitBtn} onPress={handleSubmit} disabled={submitting}>
+                {submitting ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.submitText}>
+                    {mode === "edit" ? "Speichern" : `Abschließen (+${quest?.potential_xp_for_me ?? quest?.base_xp ?? 0} XP)`}
+                  </Text>
+                )}
+              </Pressable>
+            </View>
           </View>
         </View>
-      </View>
+      )}
     </Modal>
   );
 };
@@ -250,6 +375,11 @@ const styles = StyleSheet.create({
   removePhotoText: {
     color: theme.colors.danger,
     fontWeight: "700",
+    fontSize: 12,
+  },
+  existingPhotoHint: {
+    color: theme.colors.inkMuted,
+    fontWeight: "600",
     fontSize: 12,
   },
   hint: {

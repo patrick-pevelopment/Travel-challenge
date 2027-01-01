@@ -12,28 +12,34 @@ import {
   View,
 } from "react-native";
 import {
+  fetchFeed,
   fetchQuests,
   fetchQuestTypes,
   togglePinQuest,
   undoCompletionApi,
 } from "../api/client";
 import { CompleteQuestModal } from "../components/CompleteQuestModal";
+import { ImageLightboxModal } from "../components/ImageLightboxModal";
 import { QuestCard } from "../components/QuestCard";
 import { getCachedJson, setCachedJson } from "../offline/db";
 import { flushSyncQueue } from "../offline/syncManager";
 import { useAppStore } from "../store/useAppStore";
 import { theme } from "../theme";
-import type { QuestOut } from "../types/api";
+import type { FeedEventOut, QuestOut } from "../types/api";
 
 interface Props {
   campaignId: string;
 }
 
+type QuestStatusFilter = "open" | "closed";
+
+const isClosedQuest = (q: QuestOut) => q.completed_by_me || q.is_locked_by_first_claim;
+
 export const QuestsScreen: React.FC<Props> = ({ campaignId }) => {
   const queryClient = useQueryClient();
   const pendingSyncCount = useAppStore((s) => s.pendingSyncCount);
 
-  const [includeCompleted, setIncludeCompleted] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<QuestStatusFilter>("open");
   const [pinnedOnly, setPinnedOnly] = useState(false);
   const [selectedLocation, setSelectedLocation] = useState<string | null>(null);
   const [selectedType, setSelectedType] = useState<string | null>(null);
@@ -41,25 +47,50 @@ export const QuestsScreen: React.FC<Props> = ({ campaignId }) => {
 
   const [modalQuest, setModalQuest] = useState<QuestOut | null>(null);
   const [modalMode, setModalMode] = useState<"complete" | "edit">("complete");
+  const [lightboxState, setLightboxState] = useState<{
+    uri: string;
+    title: string;
+    note?: string | null;
+  } | null>(null);
 
   const typesQuery = useQuery({
     queryKey: ["quest-types"],
     queryFn: fetchQuestTypes,
   });
 
+  const feedQuery = useQuery({
+    queryKey: ["feed", campaignId],
+    queryFn: async () => {
+      try {
+        const data = await fetchFeed(campaignId);
+        await setCachedJson(`feed_${campaignId}`, data);
+        return data;
+      } catch (err) {
+        const cached = await getCachedJson<FeedEventOut[]>(`feed_${campaignId}`);
+        if (cached) return cached;
+        throw err;
+      }
+    },
+  });
+
+  const myCompletionByEventId = useMemo(() => {
+    const map = new Map<string, FeedEventOut>();
+    for (const ev of feedQuery.data || []) {
+      if (ev.event_type === "quest_completed") {
+        map.set(ev.id, ev);
+      }
+    }
+    return map;
+  }, [feedQuery.data]);
+
   const questsQuery = useQuery({
-    queryKey: ["quests", campaignId, includeCompleted, pinnedOnly, selectedLocation, selectedType],
+    queryKey: ["quests", campaignId],
     queryFn: async () => {
       try {
         const data = await fetchQuests(campaignId, {
-          include_completed: includeCompleted,
-          pinned_only: pinnedOnly,
-          location_ref: selectedLocation || undefined,
-          type_id: selectedType || undefined,
+          include_completed: true,
         });
-        if (!includeCompleted && !pinnedOnly && !selectedLocation && !selectedType) {
-          await setCachedJson(`quests_${campaignId}`, data);
-        }
+        await setCachedJson(`quests_${campaignId}`, data);
         return data;
       } catch (err) {
         const cached = await getCachedJson<QuestOut[]>(`quests_${campaignId}`);
@@ -77,17 +108,39 @@ export const QuestsScreen: React.FC<Props> = ({ campaignId }) => {
     return Array.from(set).sort();
   }, [questsQuery.data]);
 
-  const filteredQuests = useMemo(() => {
+  const baseFilteredQuests = useMemo(() => {
     const list = questsQuery.data || [];
-    if (!search.trim()) return list;
     const s = search.trim().toLowerCase();
-    return list.filter(
-      (q) =>
-        q.title.toLowerCase().includes(s) ||
-        (q.description || "").toLowerCase().includes(s) ||
-        (q.location_ref || "").toLowerCase().includes(s)
-    );
-  }, [questsQuery.data, search]);
+    return list.filter((q) => {
+      if (pinnedOnly && !q.is_pinned) return false;
+      if (selectedLocation && q.location_ref !== selectedLocation) return false;
+      if (selectedType && !q.types.some((t) => t.id === selectedType)) return false;
+      if (
+        s &&
+        !q.title.toLowerCase().includes(s) &&
+        !(q.description || "").toLowerCase().includes(s) &&
+        !(q.location_ref || "").toLowerCase().includes(s)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [questsQuery.data, pinnedOnly, selectedLocation, selectedType, search]);
+
+  const { openQuests, closedQuests } = useMemo(() => {
+    const open: QuestOut[] = [];
+    const closed: QuestOut[] = [];
+    for (const q of baseFilteredQuests) {
+      if (isClosedQuest(q)) {
+        closed.push(q);
+      } else {
+        open.push(q);
+      }
+    }
+    return { openQuests: open, closedQuests: closed };
+  }, [baseFilteredQuests]);
+
+  const filteredQuests = statusFilter === "closed" ? closedQuests : openQuests;
 
   const refreshAll = async () => {
     await flushSyncQueue();
@@ -136,6 +189,27 @@ export const QuestsScreen: React.FC<Props> = ({ campaignId }) => {
         </Pressable>
       )}
 
+      {/* Status Quick Filter: Open vs. Completed/Closed */}
+      <View style={styles.segmentedControl}>
+        <Pressable
+          style={[styles.segmentBtn, statusFilter === "open" && styles.segmentBtnActive]}
+          onPress={() => setStatusFilter("open")}
+        >
+          <Text style={[styles.segmentText, statusFilter === "open" && styles.segmentTextActive]}>
+            Offen ({openQuests.length})
+          </Text>
+        </Pressable>
+
+        <Pressable
+          style={[styles.segmentBtn, statusFilter === "closed" && styles.segmentBtnActive]}
+          onPress={() => setStatusFilter("closed")}
+        >
+          <Text style={[styles.segmentText, statusFilter === "closed" && styles.segmentTextActive]}>
+            ✓ Abgeschlossen ({closedQuests.length})
+          </Text>
+        </Pressable>
+      </View>
+
       <TextInput
         style={styles.searchInput}
         placeholder="Quests durchsuchen..."
@@ -144,34 +218,21 @@ export const QuestsScreen: React.FC<Props> = ({ campaignId }) => {
         onChangeText={setSearch}
       />
 
-      {/* Filter Row: Pin & Completed Toggle (Default: Completed hidden!) */}
-      <View style={styles.toggleRow}>
-        <Pressable
-          style={[styles.filterChip, pinnedOnly && styles.filterChipActive]}
-          onPress={() => setPinnedOnly((v) => !v)}
-        >
-          <Text style={[styles.filterText, pinnedOnly && styles.filterTextActive]}>
-            📌 Nur Gepinnte
-          </Text>
-        </Pressable>
-
-        <Pressable
-          style={[styles.filterChip, includeCompleted && styles.filterChipActive]}
-          onPress={() => setIncludeCompleted((v) => !v)}
-        >
-          <Text style={[styles.filterText, includeCompleted && styles.filterTextActive]}>
-            {includeCompleted ? "☑ Abgeschlossene anzeigen" : "☐ Abgeschlossene anzeigen"}
-          </Text>
-        </Pressable>
-      </View>
-
-      {/* Location & Type Horizontal Chips */}
+      {/* Quick Filter Chips: Pinned, Locations & Types */}
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
         style={styles.chipScroll}
         contentContainerStyle={{ gap: 6 }}
       >
+        <Pressable
+          style={[styles.smallChip, pinnedOnly && styles.smallChipPinnedActive]}
+          onPress={() => setPinnedOnly((v) => !v)}
+        >
+          <Text style={[styles.smallChipText, pinnedOnly && styles.smallChipTextActive]}>
+            📌 Gepinnt
+          </Text>
+        </Pressable>
         <Pressable
           style={[styles.smallChip, !selectedLocation && styles.smallChipActive]}
           onPress={() => setSelectedLocation(null)}
@@ -219,26 +280,42 @@ export const QuestsScreen: React.FC<Props> = ({ campaignId }) => {
         ) : filteredQuests.length === 0 ? (
           <View style={styles.empty}>
             <Text style={styles.emptyText}>
-              Keine offenen Quests für diesen Filter. 🎉
+              {statusFilter === "closed"
+                ? "Noch keine abgeschlossenen Quests für diesen Filter."
+                : "Keine offenen Quests für diesen Filter. 🎉"}
             </Text>
           </View>
         ) : (
-          filteredQuests.map((q) => (
-            <QuestCard
-              key={q.id}
-              quest={q}
-              onTogglePin={handleTogglePin}
-              onPressComplete={(quest) => {
-                setModalMode("complete");
-                setModalQuest(quest);
-              }}
-              onPressEdit={(quest) => {
-                setModalMode("edit");
-                setModalQuest(quest);
-              }}
-              onPressUndo={handleUndo}
-            />
-          ))
+          filteredQuests.map((q) => {
+            const myCompletion = q.my_completion_event_id
+              ? myCompletionByEventId.get(q.my_completion_event_id)
+              : undefined;
+            const polaroidUri = myCompletion?.polaroid_url || myCompletion?.original_local_uri || null;
+            return (
+              <QuestCard
+                key={q.id}
+                quest={q}
+                polaroidUri={polaroidUri}
+                onTogglePin={handleTogglePin}
+                onPressComplete={(quest) => {
+                  setModalMode("complete");
+                  setModalQuest(quest);
+                }}
+                onPressEdit={(quest) => {
+                  setModalMode("edit");
+                  setModalQuest(quest);
+                }}
+                onPressUndo={handleUndo}
+                onPressPhoto={(quest, uri) => {
+                  setLightboxState({
+                    uri,
+                    title: quest.title,
+                    note: myCompletion?.note,
+                  });
+                }}
+              />
+            );
+          })
         )}
       </ScrollView>
 
@@ -247,6 +324,17 @@ export const QuestsScreen: React.FC<Props> = ({ campaignId }) => {
         campaignId={campaignId}
         quest={modalQuest}
         mode={modalMode}
+        initialNote={
+          modalQuest?.my_completion_event_id
+            ? myCompletionByEventId.get(modalQuest.my_completion_event_id)?.note
+            : null
+        }
+        initialPolaroidUrl={
+          modalQuest?.my_completion_event_id
+            ? myCompletionByEventId.get(modalQuest.my_completion_event_id)?.polaroid_url ||
+              myCompletionByEventId.get(modalQuest.my_completion_event_id)?.original_local_uri
+            : null
+        }
         onClose={() => setModalQuest(null)}
         onSuccess={(res, queuedOffline) => {
           if (queuedOffline) {
@@ -271,6 +359,14 @@ export const QuestsScreen: React.FC<Props> = ({ campaignId }) => {
           refreshAll();
         }}
       />
+
+      <ImageLightboxModal
+        visible={lightboxState !== null}
+        imageUri={lightboxState?.uri ?? null}
+        title={lightboxState?.title}
+        note={lightboxState?.note}
+        onClose={() => setLightboxState(null)}
+      />
     </View>
   );
 };
@@ -294,23 +390,34 @@ const styles = StyleSheet.create({
     color: theme.colors.ink,
     marginBottom: 8,
   },
-  toggleRow: { flexDirection: "row", gap: 8, marginBottom: 8 },
-  filterChip: {
-    flex: 1,
-    backgroundColor: theme.colors.surface,
+  segmentedControl: {
+    flexDirection: "row",
+    backgroundColor: theme.colors.surfaceAlt,
+    borderRadius: theme.radius.pill,
+    padding: 3,
+    marginBottom: 8,
     borderWidth: 1,
     borderColor: theme.colors.border,
-    paddingVertical: 7,
+  },
+  segmentBtn: {
+    flex: 1,
+    paddingVertical: 8,
     paddingHorizontal: 10,
     borderRadius: theme.radius.pill,
     alignItems: "center",
+    justifyContent: "center",
   },
-  filterChipActive: {
+  segmentBtnActive: {
     backgroundColor: theme.colors.ink,
-    borderColor: theme.colors.ink,
   },
-  filterText: { fontSize: 12, fontWeight: "700", color: theme.colors.ink },
-  filterTextActive: { color: "#FFFFFF" },
+  segmentText: {
+    fontSize: 13,
+    fontWeight: "800",
+    color: theme.colors.inkMuted,
+  },
+  segmentTextActive: {
+    color: "#FFFFFF",
+  },
   chipScroll: { maxHeight: 38, marginBottom: 10 },
   smallChip: {
     backgroundColor: theme.colors.surfaceAlt,
@@ -320,6 +427,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   smallChipActive: { backgroundColor: theme.colors.primary },
+  smallChipPinnedActive: { backgroundColor: theme.colors.ink },
   smallChipText: { fontSize: 12, fontWeight: "700", color: theme.colors.ink },
   smallChipTextActive: { color: "#FFFFFF" },
   list: { paddingBottom: 30 },

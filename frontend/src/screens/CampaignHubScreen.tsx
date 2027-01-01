@@ -73,7 +73,6 @@ export const CampaignHubScreen: React.FC = () => {
     try {
       const created = await createCampaign({
         title: title.trim(),
-        character_name: charName.trim() || user?.display_name,
         class_id: selectedClass,
         import_package_ids: selectedPackages,
         seed_default_loot: true,
@@ -212,12 +211,6 @@ export const CampaignHubScreen: React.FC = () => {
               placeholder="Reisetitel (z. B. Japan 2026)"
               value={title}
               onChangeText={setTitle}
-            />
-            <TextInput
-              style={styles.input}
-              placeholder="Dein RPG-Charaktername"
-              value={charName}
-              onChangeText={setCharName}
             />
 
             <Text style={styles.sectionLabel}>Wähle deine Starter-Klasse</Text>

@@ -191,11 +191,38 @@ export async function uploadPolaroid(campaignId: string, localUri: string): Prom
     type: "image/jpeg",
   } as unknown as Blob);
 
-  const { data } = await api.post<{ polaroid_url: string }>(
-    `/campaigns/${campaignId}/media/polaroid`,
-    form,
-    { headers: { "Content-Type": "multipart/form-data" } }
-  );
+  // Use native fetch without manually setting Content-Type so React Native's
+  // networking stack appends the proper multipart/form-data boundary on Android/iOS.
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+  };
+  if (currentToken) {
+    headers.Authorization = `Bearer ${currentToken}`;
+  }
+
+  const res = await fetch(`${API_BASE_URL}/campaigns/${campaignId}/media/polaroid`, {
+    method: "POST",
+    headers,
+    body: form,
+  });
+
+  if (!res.ok) {
+    let detail = `Foto-Upload fehlgeschlagen (HTTP ${res.status})`;
+    try {
+      const errBody = await res.json();
+      if (errBody?.detail) detail = String(errBody.detail);
+    } catch {
+      // ignore non-JSON error body
+    }
+    const err: any = new Error(detail);
+    err.response = { status: res.status, data: { detail } };
+    throw err;
+  }
+
+  const data = (await res.json()) as { polaroid_url: string };
+  if (!data?.polaroid_url) {
+    throw new Error("Server hat keine Bild-URL zurückgegeben.");
+  }
   return data.polaroid_url;
 }
 

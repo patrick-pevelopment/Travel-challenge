@@ -1,22 +1,26 @@
 import React from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { theme } from "../theme";
 import type { QuestOut } from "../types/api";
 
 interface Props {
   quest: QuestOut;
+  polaroidUri?: string | null;
   onTogglePin: (quest: QuestOut) => void;
   onPressComplete: (quest: QuestOut) => void;
   onPressEdit?: (quest: QuestOut) => void;
   onPressUndo?: (quest: QuestOut) => void;
+  onPressPhoto?: (quest: QuestOut, uri: string) => void;
 }
 
 export const QuestCard: React.FC<Props> = ({
   quest,
+  polaroidUri,
   onTogglePin,
   onPressComplete,
   onPressEdit,
   onPressUndo,
+  onPressPhoto,
 }) => {
   const isFirstClaim = quest.max_claims === 1;
   const hasPerk = quest.potential_perk_multiplier > 1;
@@ -56,6 +60,16 @@ export const QuestCard: React.FC<Props> = ({
 
       <Text style={styles.title}>{quest.title}</Text>
       {quest.description ? <Text style={styles.desc}>{quest.description}</Text> : null}
+
+      {quest.completed_by_me && polaroidUri ? (
+        <Pressable
+          style={styles.polaroidPreview}
+          onPress={() => onPressPhoto?.(quest, polaroidUri)}
+        >
+          <Image source={{ uri: polaroidUri }} style={styles.polaroidThumb} resizeMode="cover" />
+          <Text style={styles.polaroidCaption}>📸 Dein Polaroid antippen zum Anzeigen</Text>
+        </Pressable>
+      ) : null}
 
       <View style={styles.typesRow}>
         {quest.types.map((t) => (
@@ -190,6 +204,26 @@ const styles = StyleSheet.create({
     color: theme.colors.inkMuted,
     lineHeight: 19,
     marginBottom: 8,
+  },
+  polaroidPreview: {
+    borderRadius: theme.radius.sm,
+    overflow: "hidden",
+    backgroundColor: theme.colors.polaroidBg,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    marginBottom: 10,
+  },
+  polaroidThumb: {
+    width: "100%",
+    height: 150,
+    backgroundColor: "#EAE4D8",
+  },
+  polaroidCaption: {
+    fontSize: 11.5,
+    fontWeight: "700",
+    color: theme.colors.inkMuted,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
   },
   typesRow: {
     flexDirection: "row",
