@@ -49,6 +49,11 @@ Das Format orientiert sich an [Keep a Changelog](https://keepachangelog.com/de/1
 - **Admin-Screen erweitert:** Zusätzliche Bereiche zum Starten geplanter Reisen, Teilen von Einladungslinks, Importieren von Loot-Paketen und einzelnen Katalog-Loots sowie Erstellen eigener Loots mit XP-Kosten, Scope und Ortsbezug.
 - **Idempotentes Seeding erweitert:** `seed_initial_data` aktualisiert bestehende Quest-Typen, Spielerklassen, Loot-Pakete und Loot-Templates zuverlässig bei jedem Start.
 
+### Fixed
+- **Kamera- & Galerie-Zugriff (`frontend/package.json`, `frontend/package-lock.json`):** Fehlendes natives Expo-Modul `expo-file-system` (`~18.0.12`) ergänzt, das `expo.modules.interfaces.filesystem.AppDirectories` (`appContext.cacheDirectory`) für `expo-image-picker` (`launchCameraAsync` & `launchImageLibraryAsync`) und `expo-image-manipulator` bereitstellt (erfordert einen neuen nativen Android-/iOS-Build).
+- **Loot-Pool-Migration (`backend/app/main.py`):** Fehlende Startup-Migration für die Spalte `loot_pool.chapter_id` in `_ensure_schema_migrations` ergänzt, damit bestehende PostgreSQL-Datenbanken beim Deploy ohne Schema-Fehler migriert werden.
+- **Loot-Katalog-Fehlerbehandlung im Reise-Wizard (`CreateCampaignWizardModal.tsx`, `CampaignHubScreen.tsx`):** Bei Ladefehlern von `/api/v1/rpg/loot-catalog` wird nun ein expliziter Fehlerhinweis mit „Erneut laden“-Button angezeigt statt eines irreführenden „Keine passenden Loots gefunden“-Leerzustands; nachgeladenen Katalog-Loots werden die Standard-Loots automatisch vorselektiert.
+
 ---
 
 ## [2027-01-02]

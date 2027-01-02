@@ -51,6 +51,9 @@ def _ensure_schema_migrations(sync_conn) -> None:
 
     if "loot_pool" in table_names:
         loot_columns = {col["name"] for col in inspector.get_columns("loot_pool")}
+        if "chapter_id" not in loot_columns:
+            uuid_type = "UUID" if is_postgres else "CHAR(32)"
+            sync_conn.execute(text(f"ALTER TABLE loot_pool ADD COLUMN chapter_id {uuid_type}"))
         if "template_key" not in loot_columns:
             sync_conn.execute(text("ALTER TABLE loot_pool ADD COLUMN template_key VARCHAR(96)"))
         if "xp_cost" not in loot_columns:

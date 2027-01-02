@@ -36,7 +36,7 @@ Dieses Dokument beschreibt den aktuellen Funktionsumfang und alle technischen As
 - **4-Stufen-Reise-Wizard (`frontend/src/components/CreateCampaignWizardModal.tsx`):**
   1. **Reise-Details, optionale Story-Kapitel & Klasse:** Titel, Reiseziel (`location`), Beschreibung, optionaler Story-Kapitel-Modus (Stationen anlegen, sortieren, entfernen) und Startklasse festlegen.
   2. **Quest-Auswahl:** Suche, Scope-Filter (`all`, `matching`, `general`, `country`, `city`), automatisches Location-Matching sowie Paket- und Einzel-Template-Auswahl (`import_package_ids`, `import_template_ids`) – im Kapitel-Modus separat pro Kapitel oder reise-weit (`global`).
-  3. **Loot-Auswahl:** Auswahl aus dem globalen Loot-Katalog mit Suche, Kategorie-Filter (`genuss`, `entscheidung`, `komfort`, `erlebnis`) und Paket-/Template-Import (`import_loot_package_ids`, `import_loot_template_ids`).
+  3. **Loot-Auswahl:** Auswahl aus dem globalen Loot-Katalog mit Suche, Kategorie-Filter (`genuss`, `entscheidung`, `komfort`, `erlebnis`), Fehler-/Retry-Zustand bei fehlgeschlagenem Katalog-Abruf und Paket-/Template-Import (`import_loot_package_ids`, `import_loot_template_ids`).
   4. **Einladen & Teilen:** Anzeige des 6-stelligen Einladungscodes, Web-Link & App-Deep-Link inkl. Teilen- und Kopieren-Funktion.
 - **Optionale Story-Kapitel (Game-Story-Modus, `CampaignChapter`):**
   - Sequentielle Strukturierung von Reisen/Rundreisen in Stationen/Kapitel (`LOCKED` → `ACTIVE` → `COMPLETED`) über `GET/POST /api/v1/campaigns/{id}/chapters`, `PATCH/DELETE /api/v1/campaigns/{id}/chapters/{chapter_id}`, `POST /api/v1/campaigns/{id}/chapters/{chapter_id}/complete` und `GET /api/v1/campaigns/{id}/chapters/{chapter_id}/recap`.
@@ -107,7 +107,7 @@ Dieses Dokument beschreibt den aktuellen Funktionsumfang und alle technischen As
 ## 6. Polaroid-Abschluss, Medien & Live-Reise-Feed
 
 - **Polaroid-Abschluss-Modal (`frontend/src/components/CompleteQuestModal.tsx`):**
-  - Optionale Notiz und optionales Beweis-/Erinnerungsfoto (Kamera oder Galerie).
+  - Optionale Notiz und optionales Beweis-/Erinnerungsfoto (Kamera oder Galerie via `expo-image-picker`, `expo-image-manipulator` und nativem `expo-file-system` für `AppDirectories` / Cache-Verzeichnis).
   - Clientseitige Bildkomprimierung (max. 1200 px, JPEG ~75 %) bei Erhalt der lokalen Original-URI.
   - Vollbild-Vorschau-Overlay (`PolaroidPreviewOverlay.tsx`) und Lightbox (`ImageLightboxModal.tsx`).
 - **Medien-Upload (`POST /api/v1/media/upload`):** Multipart-Upload in GCS oder lokales `/media`-Verzeichnis mit Rückgabe der öffentlichen URL.

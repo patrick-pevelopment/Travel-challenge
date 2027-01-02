@@ -230,6 +230,10 @@ export const CampaignHubScreen: React.FC = () => {
         packagesLoading={packagesQuery.isLoading}
         lootCatalog={lootCatalogQuery.data || []}
         lootCatalogLoading={lootCatalogQuery.isLoading}
+        lootCatalogError={lootCatalogQuery.isError}
+        onRetryLootCatalog={() => {
+          lootCatalogQuery.refetch();
+        }}
         classes={classesQuery.data || []}
         defaultClassId={user?.default_class_id}
         onClose={() => setCreateOpen(false)}

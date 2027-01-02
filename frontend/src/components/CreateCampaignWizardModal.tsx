@@ -29,6 +29,8 @@ interface Props {
   packagesLoading?: boolean;
   lootCatalog: LootTemplateOut[];
   lootCatalogLoading?: boolean;
+  lootCatalogError?: boolean;
+  onRetryLootCatalog?: () => void;
   classes: PlayerClassOut[];
   defaultClassId?: string | null;
   onClose: () => void;
@@ -82,6 +84,8 @@ export const CreateCampaignWizardModal: React.FC<Props> = ({
   packagesLoading = false,
   lootCatalog,
   lootCatalogLoading = false,
+  lootCatalogError = false,
+  onRetryLootCatalog,
   classes,
   defaultClassId,
   onClose,
@@ -302,6 +306,13 @@ export const CreateCampaignWizardModal: React.FC<Props> = ({
     }
     setStep(3);
   };
+
+  useEffect(() => {
+    if (step === 3 && !hasEditedLootSelection && selectedLootIds.length === 0 && lootCatalog.length > 0) {
+      const defaults = lootCatalog.filter((l) => DEFAULT_LOOT_IDS.has(l.id)).map((l) => l.id);
+      setSelectedLootIds(defaults.length > 0 ? defaults : lootCatalog.slice(0, 6).map((l) => l.id));
+    }
+  }, [step, hasEditedLootSelection, selectedLootIds.length, lootCatalog]);
 
   const selectedLootSet = useMemo(() => new Set(selectedLootIds), [selectedLootIds]);
 
@@ -1160,6 +1171,22 @@ export const CreateCampaignWizardModal: React.FC<Props> = ({
 
               {lootCatalogLoading ? (
                 <ActivityIndicator style={{ marginTop: 40 }} color={theme.colors.primary} />
+              ) : lootCatalogError ? (
+                <View style={styles.emptyStoreBox}>
+                  <Text style={styles.emptyStoreTitle}>Loot-Katalog konnte nicht geladen werden</Text>
+                  <Text style={styles.emptyStoreDesc}>
+                    Bitte prüfe deine Verbindung oder versuche es erneut. Du kannst eigene
+                    Belohnungen auch später im Admin-Tab hinzufügen.
+                  </Text>
+                  {onRetryLootCatalog && (
+                    <Pressable
+                      style={[styles.secondaryBtn, { marginTop: 12, paddingHorizontal: 18 }]}
+                      onPress={onRetryLootCatalog}
+                    >
+                      <Text style={styles.secondaryBtnText}>↻ Erneut laden</Text>
+                    </Pressable>
+                  )}
+                </View>
               ) : filteredLootCatalog.length === 0 ? (
                 <View style={styles.emptyStoreBox}>
                   <Text style={styles.emptyStoreTitle}>Keine passenden Loots gefunden</Text>
