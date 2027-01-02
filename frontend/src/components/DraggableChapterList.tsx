@@ -249,7 +249,11 @@ export function DraggableChapterList<T>({
     <View style={[styles.listContainer, { gap }]}>
       {items.map((item, idx) => {
         const key = keyExtractor(item);
-        const canDrag = items.length > 1 && checkDraggable(item, idx);
+        const selfDraggable = checkDraggable(item, idx);
+        const hasDraggableNeighbor =
+          (idx > 0 && checkDraggable(items[idx - 1], idx - 1)) ||
+          (idx < items.length - 1 && checkDraggable(items[idx + 1], idx + 1));
+        const canDrag = selfDraggable && hasDraggableNeighbor;
         const isDragging = dragIndex === idx;
 
         let shiftY = 0;

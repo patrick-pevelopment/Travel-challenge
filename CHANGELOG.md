@@ -8,6 +8,10 @@ Das Format orientiert sich an [Keep a Changelog](https://keepachangelog.com/de/1
 ## [Unreleased]
 
 ### Added
+- **Drag-&-Drop-Sortierung für Story-Kapitel & gefilterte Schnell-Auswahl (`DraggableChapterList.tsx`, `CreateCampaignWizardModal.tsx`, `AdminScreen.tsx`, `chapters.py`):**
+  - Neue rein JS-basierte, OTA-kompatible Komponente `DraggableChapterList` (auf Basis von `PanResponder` + `Animated`) zum Umsortieren von Kapiteln per `⋮⋮`-Drag-Handle (zusätzlich zu `↑`/`↓`-Buttons) im Reise-Wizard und im `AdminScreen`.
+  - Neuer Backend-Endpunkt `POST /api/v1/campaigns/{id}/chapters/reorder` (Admin-only, inkl. Schutz für bereits aktive/abgeschlossene Kapitel) sowie neuer Integrationstest `test_chapter_reordering_planned_and_active`.
+  - Bereits als Kapitel hinzugefügte Orte werden automatisch aus der Kapitel-Schnell-Auswahlliste im Reise-Wizard ausgeblendet (und erscheinen wieder, falls das Kapitel entfernt wird).
 - **Automatische native Android-EAS-Builds per Fingerprint-Workflow (`frontend/.eas/workflows/`):**
   - Neue EAS-Workflows `ai-draft.yml` (Profil `development`), `develop.yml` (Profil `preview`) und `production.yml` (Profil `production`) nach Talumi-Vorbild: Prüfen bei nativen/Build-relevanten Änderungen (`app.json`, `eas.json`, `package.json`, Assets, `android/`/`ios/`) den Android-Fingerprint und starten automatisch einen neuen nativen Build, falls noch kein passender Build existiert (sonst OTA-Update).
 - **Optionale Story-Kapitel (Game-Story-Modus) inkl. Kapitel-Recap & Gruppen-Leaderboard (`CampaignChapter`, `ChapterRecapModal`):**

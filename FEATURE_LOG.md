@@ -34,12 +34,12 @@ Dieses Dokument beschreibt den aktuellen Funktionsumfang und alle technischen As
 ## 3. Kampagnen- & Gruppenverwaltung (Reisen)
 
 - **4-Stufen-Reise-Wizard (`frontend/src/components/CreateCampaignWizardModal.tsx`):**
-  1. **Reise-Details, optionale Story-Kapitel & Klasse:** Titel, Reiseziel (`location`), Beschreibung, optionaler Story-Kapitel-Modus (Stationen anlegen, sortieren, entfernen) und Startklasse festlegen.
+  1. **Reise-Details, optionale Story-Kapitel & Klasse:** Titel, Reiseziel (`location`), Beschreibung, optionaler Story-Kapitel-Modus (Stationen anlegen, per Drag & Drop oder ↑/↓ sortieren, entfernen; bereits hinzugefügte Orte werden aus der Schnell-Auswahlliste ausgeblendet und erscheinen beim Entfernen wieder) und Startklasse festlegen.
   2. **Quest-Auswahl:** Suche, Scope-Filter (`all`, `matching`, `general`, `country`, `city`), automatisches Location-Matching sowie Paket- und Einzel-Template-Auswahl (`import_package_ids`, `import_template_ids`) – im Kapitel-Modus separat pro Kapitel oder reise-weit (`global`).
   3. **Loot-Auswahl:** Auswahl aus dem globalen Loot-Katalog mit Suche, Kategorie-Filter (`genuss`, `entscheidung`, `komfort`, `erlebnis`), Fehler-/Retry-Zustand bei fehlgeschlagenem Katalog-Abruf und Paket-/Template-Import (`import_loot_package_ids`, `import_loot_template_ids`).
   4. **Einladen & Teilen:** Anzeige des 6-stelligen Einladungscodes, Web-Link & App-Deep-Link inkl. Teilen- und Kopieren-Funktion.
 - **Optionale Story-Kapitel (Game-Story-Modus, `CampaignChapter`):**
-  - Sequentielle Strukturierung von Reisen/Rundreisen in Stationen/Kapitel (`LOCKED` → `ACTIVE` → `COMPLETED`) über `GET/POST /api/v1/campaigns/{id}/chapters`, `PATCH/DELETE /api/v1/campaigns/{id}/chapters/{chapter_id}`, `POST /api/v1/campaigns/{id}/chapters/{chapter_id}/complete` und `GET /api/v1/campaigns/{id}/chapters/{chapter_id}/recap`.
+  - Sequentielle Strukturierung von Reisen/Rundreisen in Stationen/Kapitel (`LOCKED` → `ACTIVE` → `COMPLETED`) über `GET/POST /api/v1/campaigns/{id}/chapters`, `POST /api/v1/campaigns/{id}/chapters/reorder`, `PATCH/DELETE /api/v1/campaigns/{id}/chapters/{chapter_id}`, `POST /api/v1/campaigns/{id}/chapters/{chapter_id}/complete` und `GET /api/v1/campaigns/{id}/chapters/{chapter_id}/recap`.
   - Beim Start einer Reise wird automatisch Kapitel 1 aktiviert; reise-weite Quests (`chapter_id = null`) bleiben kapitelübergreifend aktiv.
   - Nur der Reise-Admin darf Kapitel verwalten und das aktive Kapitel abschließen; beim Abschluss werden alle Quests des Kapitels serverseitig und im UI deaktiviert (kein Abschließen, Fortschritt, Bearbeiten oder Rückgängigmachen mehr), das nächste Kapitel wird automatisch freigeschaltet, ein `chapter_completed`-Meilenstein im Reise-Feed erzeugt und ein Kampagnen-Push versendet.
   - **Kapitel-Recap & Gruppen-Leaderboard (`ChapterRecapModal.tsx`):** Übersicht über Gruppen-XP, gelöste Quests, Abschlüsse, Polaroids und nach Kapitel-XP sortierte Gruppen-Rangliste (direkt nach Abschluss sowie jederzeit über QuestsScreen, AdminScreen und Feed-Meilenstein abrufbar).
@@ -59,7 +59,7 @@ Dieses Dokument beschreibt den aktuellen Funktionsumfang und alle technischen As
   - Einladungscode & Einladungslink teilen.
   - Beitrittsanfragen verwalten und Mitgliederliste einsehen.
   - Quest-Pakete duplikatfrei nachladen (optional direkt in ein Ziel-Kapitel) und eigene Quests inkl. Kapitel-Zuordnung verwalten.
-  - Story-Kapitel anlegen, löschen (Quests werden automatisch reise-weit), abschließen und Kapitel-Recaps einsehen.
+  - Story-Kapitel anlegen, kommende Kapitel per Drag & Drop (`DraggableChapterList.tsx`) oder ↑/↓ umsortieren, löschen (Quests werden automatisch reise-weit), abschließen und Kapitel-Recaps einsehen.
   - Loot-Pakete und einzelne Katalog-Loots importieren sowie eigene Loots mit XP-Kosten, Scope und Ortsbezug anlegen/löschen.
 
 ---
