@@ -8,6 +8,13 @@ Das Format orientiert sich an [Keep a Changelog](https://keepachangelog.com/de/1
 ## [Unreleased]
 
 ### Added
+- **Protokollierte Loot-Einlösung mit Polaroid & Notiz im Reise-Feed (`RedeemLootModal.tsx`, `LootScreen.tsx`, `PolaroidCard.tsx`, `loot.py`, `feed.py`, `models.py`, `schemas.py`, `main.py`):**
+  - Neues optionales Feld `feed_events.inventory_item_id` (inkl. idempotenter Startup-Schemamigration in `backend/app/main.py`) verknüpft `loot_redeemed`-Feed-Events direkt mit dem eingelösten `UserInventoryItem`.
+  - `POST /api/v1/campaigns/{id}/loot/inventory/{item_id}/redeem` akzeptiert nun optional `note`, `polaroid_url`, `original_local_uri` und `client_completed_at` (abwärtskompatibel bei leerem Body); neuer Endpunkt `PATCH /api/v1/campaigns/{id}/loot/inventory/{item_id}/redemption` ermöglicht das nachträgliche Bearbeiten von Foto und Notiz.
+  - `FeedEventOut` liefert nun `inventory_item_id`, `loot_title`, `loot_icon`, `loot_description` und `loot_xp_cost`; `InventoryItemOut` liefert `redemption_event_id`, `redemption_note`, `redemption_polaroid_url` und `redemption_original_local_uri`.
+  - Neue Komponente `RedeemLootModal` (analog zu `CompleteQuestModal`) zum Protokollieren der Loot-Einlösung mit Kamera-/Galerie-Foto inkl. `PolaroidPreviewOverlay` und optionaler Notiz; im `LootScreen` zeigen bereits eingelöste Loots nun Foto-Thumbnail (mit Lightbox), Notiz und einen `✏️ Foto / Notiz`-Button.
+  - `PolaroidCard` rendert `loot_redeemed`-Events im Reise-Feed nun als vollwertige Polaroid-Karte mit Gold-Akzent, `AvatarBadge`, `🎁 Loot eingelöst`-Badge, Foto-Lightbox, Notiz und Emoji-Reaktionen.
+  - Neuer Backend-Integrationstest `test_loot_redemption_with_polaroid_note_feed_and_edit` in `backend/tests/test_travel_quest.py`.
 - **Dynamischer APK- & Store-Download-Fallback auf der Deep-Link-Landingpage (`app_download.py`, `main.py`, `config.py`, `deploy-backend.yml`):**
   - Neue Backend-Endpunkte `GET /download/android`, `GET /download/ios` und `GET /download/info` sowie neuer Service `backend/app/services/app_download.py`.
   - Über `APP_DOWNLOAD_MODE` (`dev` | `store`) umschaltbar: Im aktuellen Dev/Test-Modus (`dev`) fragt das Backend per Expo EAS GraphQL API (`EXPO_TOKEN`, Profil `development`, Channel `ai-draft`, mit 10-Minuten-In-Memory-Cache und `ANDROID_APK_FALLBACK_URL`) automatisch die zuletzt gebaute Android-APK ab und leitet `/download/android` per `302` (`Cache-Control: no-store`) direkt darauf weiter. Für den späteren Store-Release genügt das Umschalten auf `APP_DOWNLOAD_MODE=store` mit `ANDROID_STORE_URL` und `IOS_STORE_URL`.

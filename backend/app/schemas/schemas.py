@@ -473,6 +473,8 @@ class QuestCompleteRequest(BaseModel):
     note: Optional[str] = Field(default=None, max_length=500)
     polaroid_url: Optional[str] = None
     original_local_uri: Optional[str] = None
+    completed_lat: Optional[float] = Field(default=None, ge=-90.0, le=90.0)
+    completed_lng: Optional[float] = Field(default=None, ge=-180.0, le=180.0)
     client_completed_at: Optional[datetime] = None
 
 
@@ -480,6 +482,9 @@ class CompletionUpdateRequest(BaseModel):
     note: Optional[str] = Field(default=None, max_length=500)
     polaroid_url: Optional[str] = None
     original_local_uri: Optional[str] = None
+    completed_lat: Optional[float] = Field(default=None, ge=-90.0, le=90.0)
+    completed_lng: Optional[float] = Field(default=None, ge=-180.0, le=180.0)
+    clear_location: bool = False
 
 
 class QuestProgressUpdateRequest(BaseModel):
@@ -560,6 +565,11 @@ class FeedEventOut(BaseModel):
     quest_types: list[QuestTypeOut] = []
     chapter_id: Optional[UUID] = None
     chapter_title: Optional[str] = None
+    inventory_item_id: Optional[UUID] = None
+    loot_title: Optional[str] = None
+    loot_icon: Optional[str] = None
+    loot_description: Optional[str] = None
+    loot_xp_cost: Optional[int] = None
     event_type: Literal["quest_completed", "level_up", "loot_redeemed", "member_joined", "chapter_completed"]
     xp_awarded: int
     applied_perk_type: Optional[str] = None
@@ -569,6 +579,8 @@ class FeedEventOut(BaseModel):
     note: Optional[str] = None
     polaroid_url: Optional[str] = None
     original_local_uri: Optional[str] = None
+    completed_lat: Optional[float] = None
+    completed_lng: Optional[float] = None
     client_completed_at: Optional[datetime] = None
     synced_at: datetime
     reactions: list[ReactionSummaryOut] = []
@@ -642,6 +654,23 @@ class InventoryItemOut(BaseModel):
     is_redeemed: bool
     earned_at: datetime
     redeemed_at: Optional[datetime] = None
+    redemption_event_id: Optional[UUID] = None
+    redemption_note: Optional[str] = None
+    redemption_polaroid_url: Optional[str] = None
+    redemption_original_local_uri: Optional[str] = None
+
+
+class LootRedeemRequest(BaseModel):
+    note: Optional[str] = Field(default=None, max_length=500)
+    polaroid_url: Optional[str] = None
+    original_local_uri: Optional[str] = None
+    client_completed_at: Optional[datetime] = None
+
+
+class LootRedemptionUpdateRequest(BaseModel):
+    note: Optional[str] = Field(default=None, max_length=500)
+    polaroid_url: Optional[str] = None
+    original_local_uri: Optional[str] = None
 
 
 class AvailableLootOut(BaseModel):

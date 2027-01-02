@@ -328,6 +328,9 @@ class FeedEvent(Base):
     chapter_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         Uuid, ForeignKey("campaign_chapters.id", ondelete="SET NULL"), nullable=True, index=True
     )
+    inventory_item_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid, ForeignKey("user_inventory.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     event_type: Mapped[str] = mapped_column(String(32), nullable=False)
     xp_awarded: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     applied_perk_type: Mapped[Optional[str]] = mapped_column(String(64), ForeignKey("quest_types.id"), nullable=True)
@@ -337,6 +340,8 @@ class FeedEvent(Base):
     note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     polaroid_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     original_local_uri: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    completed_lat: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    completed_lng: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     client_completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
 
@@ -350,6 +355,7 @@ class FeedEvent(Base):
     user: Mapped["User"] = relationship()
     quest: Mapped[Optional["Quest"]] = relationship()
     chapter: Mapped[Optional["CampaignChapter"]] = relationship()
+    inventory_item: Mapped[Optional["UserInventoryItem"]] = relationship()
     reactions: Mapped[list["FeedReaction"]] = relationship(back_populates="event", cascade="all, delete-orphan")
 
 

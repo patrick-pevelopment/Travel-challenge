@@ -121,9 +121,8 @@ Dieses Dokument beschreibt den aktuellen Funktionsumfang und alle technischen As
   - Vollbild-Vorschau-Overlay (`PolaroidPreviewOverlay.tsx`) und Lightbox (`ImageLightboxModal.tsx`).
 - **Medien-Upload (`POST /api/v1/media/upload`):** Multipart-Upload in GCS oder lokales `/media`-Verzeichnis mit Rückgabe der öffentlichen URL.
 - **Live-Reise-Feed (`frontend/src/screens/FeedScreen.tsx`, `PolaroidCard.tsx`):**
-  - Chronologischer Gruppen-Feed (Tab „Reise-Feed“) für Quest-Abschlüsse, Level-Ups und Loot-Einlösungen.
-  - Polaroid-Darstellung mit Vollbild-Ansicht beim Antippen.
-  - Emoji-Reaktionen (`🔥`, `😂`, `👏`, `🍜`) mit Toggle-Funktion (`POST /api/v1/campaigns/{id}/feed/{event_id}/reactions`).
+  - Chronologischer Gruppen-Feed (Tab „Reise-Feed“) für Quest-Abschlüsse, Level-Ups, Kapitel-Meilensteine und protokollierte Loot-Einlösungen.
+  - Polaroid-Darstellung (inkl. Vollbild-Lightbox beim Antippen) und Emoji-Reaktionen (`🔥`, `😂`, `👏`, `❤️`) sowohl für Quest-Abschlüsse als auch für Loot-Einlösungen (`loot_redeemed`, mit Gold-Akzent, Loot-Icon/-Titel, XP-Badge, optionaler Beschreibung, Polaroid-Foto und Notiz).
 
 ---
 
@@ -142,9 +141,11 @@ Dieses Dokument beschreibt den aktuellen Funktionsumfang und alle technischen As
   - Spieler können verfügbare XP gezielt gegen Loots aus dem `campaign_pool` oder ihren `personal_profile`-Loot eintauschen (mehrfach erwerbbar).
   - Verfolgung von `available_xp`, `xp_spent`, `acquired_count`, `redeemed_count` und Snapshot-Feldern (`template_key_snapshot`, `source_type`, `xp_cost_snapshot`).
   - Anzeige gesperrter Loots mit fehlenden XP sowie Hinweis zur Auswahl eines persönlichen Profil-Loots.
-- **Inventar & Einlösung (`GET /api/v1/campaigns/{id}/loot/inventory`, `POST /api/v1/campaigns/{id}/loot/inventory/{item_id}/redeem`):**
+- **Inventar & protokollierte Loot-Einlösung (`GET /api/v1/campaigns/{id}/loot/inventory`, `POST /api/v1/campaigns/{id}/loot/inventory/{item_id}/redeem`, `PATCH /api/v1/campaigns/{id}/loot/inventory/{item_id}/redemption`, `RedeemLootModal.tsx`):**
   - Übersicht offener und bereits eingelöster Loot-Gutscheine.
-  - Einlösen erzeugt automatisch ein `loot_redeemed`-Event im Reise-Feed und sendet einen Kampagnen-Push.
+  - Einlösen bei der Gruppe erfolgt analog zum Quest-Abschluss über `RedeemLootModal` mit optionalem Polaroid-Foto (Kamera/Galerie inkl. `PolaroidPreviewOverlay`) und optionaler Notiz (`LootRedeemRequest`).
+  - Erzeugt ein verknüpftes `loot_redeemed`-Event (`feed_events.inventory_item_id`) mit vollständigen Loot-Metadaten, Polaroid, Notiz und Gruppen-Reaktionen im Reise-Feed sowie einen Kampagnen-Push.
+  - Bereits eingelöste Loots zeigen im Verlauf Foto-Thumbnail (mit Lightbox) und Notiz und können nachträglich bearbeitet werden (`PATCH .../redemption`).
 
 ---
 

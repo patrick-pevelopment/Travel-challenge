@@ -285,6 +285,11 @@ export interface FeedEventOut {
   quest_types: QuestTypeOut[];
   chapter_id?: string | null;
   chapter_title?: string | null;
+  inventory_item_id?: string | null;
+  loot_title?: string | null;
+  loot_icon?: string | null;
+  loot_description?: string | null;
+  loot_xp_cost?: number | null;
   event_type:
     | "quest_completed"
     | "level_up"
@@ -299,6 +304,8 @@ export interface FeedEventOut {
   note?: string | null;
   polaroid_url?: string | null;
   original_local_uri?: string | null;
+  completed_lat?: number | null;
+  completed_lng?: number | null;
   client_completed_at?: string | null;
   synced_at: string;
   reactions: ReactionSummaryOut[];
@@ -336,6 +343,10 @@ export interface InventoryItemOut {
   is_redeemed: boolean;
   earned_at: string;
   redeemed_at?: string | null;
+  redemption_event_id?: string | null;
+  redemption_note?: string | null;
+  redemption_polaroid_url?: string | null;
+  redemption_original_local_uri?: string | null;
 }
 
 export interface AvailableLootOut {

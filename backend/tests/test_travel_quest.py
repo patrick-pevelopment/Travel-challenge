@@ -1827,6 +1827,147 @@ async def test_join_deeplink_and_app_download_dev_and_store_modes(client, monkey
     app_download.clear_download_cache()
 
 
+@pytest.mark.asyncio
+async def test_loot_redemption_with_polaroid_note_feed_and_edit(client):
+    admin = await _dev_login(client, "loot_redeem_admin@example.com", "Alex")
+    buddy = await _dev_login(client, "loot_redeem_buddy@example.com", "Sam")
+
+    # 1. Create & start campaign with custom loot item
+    camp = (
+        await client.post(
+            "/api/v1/campaigns",
+            headers=admin["headers"],
+            json={
+                "title": "Loot Einlösung Reise",
+                "import_package_ids": [],
+                "seed_default_loot": False,
+            },
+        )
+    ).json()
+    cid = camp["id"]
+    await client.post(f"/api/v1/campaigns/{cid}/start", headers=admin["headers"])
+
+    # Buddy joins & gets accepted
+    await client.post(
+        "/api/v1/campaigns/join",
+        headers=buddy["headers"],
+        json={"invite_code": camp["invite_code"]},
+    )
+    await client.post(
+        f"/api/v1/campaigns/{cid}/members/{buddy['user']['id']}/decision",
+        headers=admin["headers"],
+        json={"status": "ACTIVE"},
+    )
+
+    # Create a custom loot and a quest so Alex earns XP and purchases the loot
+    pool_item = (
+        await client.post(
+            f"/api/v1/campaigns/{cid}/loot/pool",
+            headers=admin["headers"],
+            json={
+                "title": "Gratis Ramen-Runde",
+                "description": "Die Gruppe spendiert eine Schüssel Ramen nach Wahl.",
+                "icon": "🍜",
+                "xp_cost": 150,
+                "scope": "general",
+            },
+        )
+    ).json()
+
+    quest = (
+        await client.post(
+            f"/api/v1/campaigns/{cid}/quests",
+            headers=admin["headers"],
+            json={
+                "title": "Erster Meilenstein",
+                "scope": "general",
+                "base_xp": 200,
+                "type_ids": ["foodie"],
+            },
+        )
+    ).json()
+    await client.post(
+        f"/api/v1/campaigns/{cid}/quests/{quest['id']}/complete",
+        headers=admin["headers"],
+        json={"note": "Quest erledigt!"},
+    )
+
+    purchase = await client.post(
+        f"/api/v1/campaigns/{cid}/loot/purchase",
+        headers=admin["headers"],
+        json={"source": "campaign_pool", "loot_pool_id": pool_item["id"]},
+    )
+    assert purchase.status_code == 201, purchase.text
+    inv_id = purchase.json()["item"]["id"]
+
+    # 2. Redeem loot with note + polaroid photo (just like quest completion)
+    redeem_resp = await client.post(
+        f"/api/v1/campaigns/{cid}/loot/inventory/{inv_id}/redeem",
+        headers=admin["headers"],
+        json={
+            "note": "Sam hat mir die beste Tonkotsu-Ramen ausgegeben!",
+            "polaroid_url": "https://cdn.example.com/ramen-loot.jpg",
+            "original_local_uri": "file:///local/ramen-loot.jpg",
+        },
+    )
+    assert redeem_resp.status_code == 200, redeem_resp.text
+    redeemed_item = redeem_resp.json()
+    assert redeemed_item["is_redeemed"] is True
+    assert redeemed_item["redemption_event_id"] is not None
+    assert redeemed_item["redemption_note"] == "Sam hat mir die beste Tonkotsu-Ramen ausgegeben!"
+    assert redeemed_item["redemption_polaroid_url"] == "https://cdn.example.com/ramen-loot.jpg"
+    assert redeemed_item["redemption_original_local_uri"] == "file:///local/ramen-loot.jpg"
+
+    # 3. Verify feed event contains full loot metadata, polaroid, and note (and buddy can react)
+    feed_buddy = (await client.get(f"/api/v1/campaigns/{cid}/feed", headers=buddy["headers"])).json()
+    loot_ev = next(e for e in feed_buddy if e["event_type"] == "loot_redeemed")
+    assert loot_ev["id"] == redeemed_item["redemption_event_id"]
+    assert loot_ev["inventory_item_id"] == inv_id
+    assert loot_ev["loot_title"] == "Gratis Ramen-Runde"
+    assert loot_ev["loot_icon"] == "🍜"
+    assert loot_ev["loot_description"] == "Die Gruppe spendiert eine Schüssel Ramen nach Wahl."
+    assert loot_ev["loot_xp_cost"] == 150
+    assert loot_ev["note"] == "Sam hat mir die beste Tonkotsu-Ramen ausgegeben!"
+    assert loot_ev["polaroid_url"] == "https://cdn.example.com/ramen-loot.jpg"
+    # original_local_uri is private to the owner
+    assert loot_ev["original_local_uri"] is None
+
+    react_resp = await client.post(
+        f"/api/v1/campaigns/{cid}/feed/{loot_ev['id']}/reactions",
+        headers=buddy["headers"],
+        json={"emoji": "🔥"},
+    )
+    assert react_resp.status_code == 200
+    assert react_resp.json() == [{"emoji": "🔥", "count": 1, "reacted_by_me": True}]
+
+    # 4. Edit redemption note & polaroid afterwards
+    edit_resp = await client.patch(
+        f"/api/v1/campaigns/{cid}/loot/inventory/{inv_id}/redemption",
+        headers=admin["headers"],
+        json={
+            "note": "Aktualisierte Notiz: Mit Extra-Ei!",
+            "polaroid_url": "https://cdn.example.com/ramen-loot-v2.jpg",
+        },
+    )
+    assert edit_resp.status_code == 200, edit_resp.text
+    edited_item = edit_resp.json()
+    assert edited_item["redemption_note"] == "Aktualisierte Notiz: Mit Extra-Ei!"
+    assert edited_item["redemption_polaroid_url"] == "https://cdn.example.com/ramen-loot-v2.jpg"
+
+    # Verify overview & feed reflect the updated redemption
+    overview = (
+        await client.get(f"/api/v1/campaigns/{cid}/loot/overview", headers=admin["headers"])
+    ).json()
+    ov_item = next(i for i in overview["inventory"] if i["id"] == inv_id)
+    assert ov_item["redemption_note"] == "Aktualisierte Notiz: Mit Extra-Ei!"
+    assert ov_item["redemption_polaroid_url"] == "https://cdn.example.com/ramen-loot-v2.jpg"
+
+    feed_after = (await client.get(f"/api/v1/campaigns/{cid}/feed", headers=admin["headers"])).json()
+    loot_ev_after = next(e for e in feed_after if e["id"] == loot_ev["id"])
+    assert loot_ev_after["note"] == "Aktualisierte Notiz: Mit Extra-Ei!"
+    assert loot_ev_after["polaroid_url"] == "https://cdn.example.com/ramen-loot-v2.jpg"
+
+
 
 
 

@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from typing import Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -34,12 +34,54 @@ from app.schemas.schemas import (
     LootPoolItemOut,
     LootPurchaseRequest,
     LootPurchaseResponse,
+    LootRedeemRequest,
+    LootRedemptionUpdateRequest,
     LootTemplateOut,
 )
 from app.services.game_rules import get_level_info
 from app.services.notifications import send_campaign_topic_push
 
 router = APIRouter(prefix="/campaigns/{campaign_id}/loot", tags=["loot"])
+
+
+async def _serialize_inventory_items(
+    db: AsyncSession,
+    campaign_id: UUID,
+    items: list[UserInventoryItem],
+    current_user_id: UUID,
+) -> list[InventoryItemOut]:
+    if not items:
+        return []
+
+    item_ids = [i.id for i in items if i.is_redeemed]
+    events_by_item_id: dict[UUID, FeedEvent] = {}
+    if item_ids:
+        ev_res = await db.execute(
+            select(FeedEvent)
+            .where(
+                FeedEvent.campaign_id == campaign_id,
+                FeedEvent.event_type == "loot_redeemed",
+                FeedEvent.inventory_item_id.in_(item_ids),
+            )
+            .order_by(FeedEvent.synced_at.desc())
+        )
+        for ev in ev_res.scalars().all():
+            if ev.inventory_item_id and ev.inventory_item_id not in events_by_item_id:
+                events_by_item_id[ev.inventory_item_id] = ev
+
+    out: list[InventoryItemOut] = []
+    for item in items:
+        ev = events_by_item_id.get(item.id)
+        base = InventoryItemOut.model_validate(item)
+        if ev is not None:
+            base.redemption_event_id = ev.id
+            base.redemption_note = ev.note
+            base.redemption_polaroid_url = ev.polaroid_url
+            base.redemption_original_local_uri = (
+                ev.original_local_uri if ev.user_id == current_user_id else None
+            )
+        out.append(base)
+    return out
 
 
 @router.get("/packages", response_model=list[LootPackageOut])
@@ -293,7 +335,7 @@ async def get_loot_overview(
         available_xp=member.total_xp,
         total_xp_spent=member.xp_spent,
         available_loots=available_loots,
-        inventory=[InventoryItemOut.model_validate(i) for i in inventory_items],
+        inventory=await _serialize_inventory_items(db, campaign_id, inventory_items, member.user_id),
     )
 
 
@@ -411,13 +453,15 @@ async def list_my_inventory(
         )
         .order_by(UserInventoryItem.is_redeemed.asc(), UserInventoryItem.earned_at.desc())
     )
-    return [InventoryItemOut.model_validate(i) for i in res.scalars().all()]
+    items = list(res.scalars().all())
+    return await _serialize_inventory_items(db, campaign_id, items, member.user_id)
 
 
 @router.post("/inventory/{inventory_id}/redeem", response_model=InventoryItemOut)
 async def redeem_inventory_item(
     campaign_id: UUID,
     inventory_id: UUID,
+    payload: Optional[LootRedeemRequest] = Body(default=None),
     member: CampaignMember = Depends(get_active_membership),
     db: AsyncSession = Depends(get_db),
 ):
@@ -430,13 +474,18 @@ async def redeem_inventory_item(
     item.is_redeemed = True
     item.redeemed_at = datetime.now(timezone.utc)
 
+    cleaned_note = payload.note.strip() if (payload and payload.note and payload.note.strip()) else None
     char_name = member.character_name or member.user.display_name
     db.add(
         FeedEvent(
             campaign_id=campaign_id,
             user_id=member.user_id,
+            inventory_item_id=item.id,
             event_type="loot_redeemed",
-            note=f"{item.loot_title_snapshot} eingelöst!",
+            note=cleaned_note,
+            polaroid_url=payload.polaroid_url if payload else None,
+            original_local_uri=payload.original_local_uri if payload else None,
+            client_completed_at=payload.client_completed_at if payload else None,
         )
     )
     await db.commit()
@@ -448,4 +497,51 @@ async def redeem_inventory_item(
         body=f"{char_name} löst „{item.loot_title_snapshot}“ ein!",
         data={"type": "loot_redeemed", "campaign_id": str(campaign_id)},
     )
-    return InventoryItemOut.model_validate(item)
+    return (await _serialize_inventory_items(db, campaign_id, [item], member.user_id))[0]
+
+
+@router.patch("/inventory/{inventory_id}/redemption", response_model=InventoryItemOut)
+async def update_loot_redemption(
+    campaign_id: UUID,
+    inventory_id: UUID,
+    payload: LootRedemptionUpdateRequest,
+    member: CampaignMember = Depends(get_active_membership),
+    db: AsyncSession = Depends(get_db),
+):
+    item = await db.get(UserInventoryItem, inventory_id)
+    if not item or item.campaign_id != campaign_id or item.user_id != member.user_id:
+        raise HTTPException(status_code=404, detail="Gutschein nicht im Inventar gefunden.")
+    if not item.is_redeemed:
+        raise HTTPException(status_code=400, detail="Dieser Gutschein wurde noch nicht eingelöst.")
+
+    ev_res = await db.execute(
+        select(FeedEvent)
+        .where(
+            FeedEvent.campaign_id == campaign_id,
+            FeedEvent.user_id == member.user_id,
+            FeedEvent.event_type == "loot_redeemed",
+            FeedEvent.inventory_item_id == item.id,
+        )
+        .order_by(FeedEvent.synced_at.desc())
+    )
+    event = ev_res.scalar_one_or_none()
+
+    if event is None:
+        event = FeedEvent(
+            campaign_id=campaign_id,
+            user_id=member.user_id,
+            inventory_item_id=item.id,
+            event_type="loot_redeemed",
+        )
+        db.add(event)
+
+    if payload.note is not None:
+        event.note = payload.note.strip() or None
+    if payload.polaroid_url is not None:
+        event.polaroid_url = payload.polaroid_url
+    if payload.original_local_uri is not None:
+        event.original_local_uri = payload.original_local_uri
+
+    await db.commit()
+    await db.refresh(item)
+    return (await _serialize_inventory_items(db, campaign_id, [item], member.user_id))[0]

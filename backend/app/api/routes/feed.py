@@ -92,6 +92,11 @@ async def serialize_feed_events(
                 quest_types=quest_types,
                 chapter_id=ev.chapter_id,
                 chapter_title=ev.chapter.title if ev.chapter else None,
+                inventory_item_id=ev.inventory_item_id,
+                loot_title=ev.inventory_item.loot_title_snapshot if ev.inventory_item else None,
+                loot_icon=ev.inventory_item.loot_icon_snapshot if ev.inventory_item else None,
+                loot_description=ev.inventory_item.loot_description_snapshot if ev.inventory_item else None,
+                loot_xp_cost=ev.inventory_item.xp_cost_snapshot if ev.inventory_item else None,
                 event_type=ev.event_type,  # type: ignore[arg-type]
                 xp_awarded=ev.xp_awarded,
                 applied_perk_type=ev.applied_perk_type,
@@ -103,6 +108,8 @@ async def serialize_feed_events(
                 note=ev.note,
                 polaroid_url=ev.polaroid_url,
                 original_local_uri=ev.original_local_uri if ev.user_id == current_user_id else None,
+                completed_lat=ev.completed_lat,
+                completed_lng=ev.completed_lng,
                 client_completed_at=ev.client_completed_at,
                 synced_at=ev.synced_at,
                 reactions=reactions,
@@ -125,6 +132,7 @@ async def list_feed(
             selectinload(FeedEvent.user),
             selectinload(FeedEvent.reactions),
             selectinload(FeedEvent.chapter),
+            selectinload(FeedEvent.inventory_item),
             selectinload(FeedEvent.quest)
             .selectinload(Quest.assigned_types)
             .selectinload(QuestAssignedType.quest_type),

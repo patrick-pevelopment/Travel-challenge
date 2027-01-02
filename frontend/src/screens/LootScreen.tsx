@@ -3,6 +3,7 @@ import React, { useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Image,
   Modal,
   Pressable,
   RefreshControl,
@@ -16,15 +17,16 @@ import {
   fetchLootOverview,
   fetchPlayerClasses,
   purchaseLoot,
-  redeemInventoryItem,
   updateMyCampaignProfile,
 } from "../api/client";
 import { AvatarBadge } from "../components/AvatarBadge";
 import { AvatarBuilderModal } from "../components/AvatarBuilderModal";
 import { CharacterAvatar } from "../components/CharacterAvatar";
+import { ImageLightboxModal } from "../components/ImageLightboxModal";
+import { RedeemLootModal } from "../components/RedeemLootModal";
 import { useAppStore } from "../store/useAppStore";
 import { theme } from "../theme";
-import type { AvailableLootOut } from "../types/api";
+import type { AvailableLootOut, InventoryItemOut } from "../types/api";
 
 interface Props {
   campaignId: string;
@@ -54,6 +56,13 @@ export const LootScreen: React.FC<Props> = ({ campaignId }) => {
   const [selectedClassId, setSelectedClassId] = useState<string | null>(null);
   const [savingClass, setSavingClass] = useState(false);
   const [purchasingKey, setPurchasingKey] = useState<string | null>(null);
+  const [redeemModalItem, setRedeemModalItem] = useState<InventoryItemOut | null>(null);
+  const [redeemModalMode, setRedeemModalMode] = useState<"redeem" | "edit">("redeem");
+  const [lightboxState, setLightboxState] = useState<{
+    uri: string;
+    title: string;
+    note?: string | null;
+  } | null>(null);
 
   const campaignQuery = useQuery({
     queryKey: ["campaign", campaignId],
@@ -197,29 +206,18 @@ export const LootScreen: React.FC<Props> = ({ campaignId }) => {
     );
   };
 
-  const handleRedeem = (itemId: string, title: string) => {
-    Alert.alert(
-      "Gutschein einlösen?",
-      `Möchtest du „${title}“ jetzt einsetzen? Die Gruppe wird im Feed benachrichtigt!`,
-      [
-        { text: "Abbrechen", style: "cancel" },
-        {
-          text: "Jetzt einlösen",
-          onPress: async () => {
-            try {
-              await redeemInventoryItem(campaignId, itemId);
-              await Promise.all([
-                queryClient.invalidateQueries({ queryKey: ["loot-overview", campaignId] }),
-                queryClient.invalidateQueries({ queryKey: ["inventory", campaignId] }),
-                queryClient.invalidateQueries({ queryKey: ["feed", campaignId] }),
-              ]);
-            } catch (err: any) {
-              Alert.alert("Fehler", err?.response?.data?.detail || "Einlösen fehlgeschlagen.");
-            }
-          },
-        },
-      ]
-    );
+  const openRedeemModal = (item: InventoryItemOut, mode: "redeem" | "edit") => {
+    setRedeemModalItem(item);
+    setRedeemModalMode(mode);
+  };
+
+  const handleRedeemSuccess = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["loot-overview", campaignId] }),
+      queryClient.invalidateQueries({ queryKey: ["inventory", campaignId] }),
+      queryClient.invalidateQueries({ queryKey: ["feed", campaignId] }),
+      queryClient.invalidateQueries({ queryKey: ["campaign", campaignId] }),
+    ]);
   };
 
   const progressRatio = (() => {
@@ -485,7 +483,7 @@ export const LootScreen: React.FC<Props> = ({ campaignId }) => {
             </View>
             <Pressable
               style={styles.redeemBtn}
-              onPress={() => handleRedeem(item.id, item.loot_title_snapshot)}
+              onPress={() => openRedeemModal(item, "redeem")}
             >
               <Text style={styles.redeemBtnText}>Einlösen</Text>
             </Pressable>
@@ -505,24 +503,60 @@ export const LootScreen: React.FC<Props> = ({ campaignId }) => {
           </Text>
         </View>
       ) : (
-        redeemedVouchers.map((item) => (
-          <View key={item.id} style={[styles.lootCard, styles.lootCardRedeemed]}>
-            <Text style={styles.lootIcon}>{item.loot_icon_snapshot || "🎁"}</Text>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.lootTitle}>{item.loot_title_snapshot}</Text>
-              {item.loot_description_snapshot ? (
-                <Text style={styles.lootDesc}>{item.loot_description_snapshot}</Text>
-              ) : null}
-              <Text style={styles.voucherMeta}>
-                Eingesetzt {formatShortDate(item.redeemed_at || item.earned_at)}
-                {item.xp_cost_snapshot ? ` · ${item.xp_cost_snapshot} XP` : ""}
-              </Text>
+        redeemedVouchers.map((item) => {
+          const photoUri = item.redemption_polaroid_url || item.redemption_original_local_uri;
+          return (
+            <View key={item.id} style={[styles.lootCard, styles.lootCardRedeemed]}>
+              <View style={styles.redeemedCardCol}>
+                <View style={styles.redeemedTopRow}>
+                  <Text style={styles.lootIcon}>{item.loot_icon_snapshot || "🎁"}</Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.lootTitle}>{item.loot_title_snapshot}</Text>
+                    {item.loot_description_snapshot ? (
+                      <Text style={styles.lootDesc}>{item.loot_description_snapshot}</Text>
+                    ) : null}
+                    <Text style={styles.voucherMeta}>
+                      Eingesetzt {formatShortDate(item.redeemed_at || item.earned_at)}
+                      {item.xp_cost_snapshot ? ` · ${item.xp_cost_snapshot} XP` : ""}
+                    </Text>
+                  </View>
+                  <View style={styles.redeemedPill}>
+                    <Text style={styles.redeemedText}>Eingelöst ✓</Text>
+                  </View>
+                </View>
+
+                {item.redemption_note ? (
+                  <Text style={styles.redemptionNote}>„{item.redemption_note}“</Text>
+                ) : null}
+
+                <View style={styles.redeemedFooterRow}>
+                  {photoUri ? (
+                    <Pressable
+                      onPress={() =>
+                        setLightboxState({
+                          uri: photoUri,
+                          title: `${item.loot_icon_snapshot ? `${item.loot_icon_snapshot} ` : "🎁 "}${item.loot_title_snapshot}`,
+                          note: item.redemption_note,
+                        })
+                      }
+                      style={styles.redeemedThumbWrap}
+                    >
+                      <Image source={{ uri: photoUri }} style={styles.redeemedThumb} resizeMode="cover" />
+                    </Pressable>
+                  ) : (
+                    <View />
+                  )}
+                  <Pressable
+                    style={styles.editRedemptionBtn}
+                    onPress={() => openRedeemModal(item, "edit")}
+                  >
+                    <Text style={styles.editRedemptionBtnText}>✏️ Foto / Notiz</Text>
+                  </Pressable>
+                </View>
+              </View>
             </View>
-            <View style={styles.redeemedPill}>
-              <Text style={styles.redeemedText}>Eingelöst ✓</Text>
-            </View>
-          </View>
-        ))
+          );
+        })
       )}
 
       {/* Group Overview / Leaderboard */}
@@ -548,6 +582,25 @@ export const LootScreen: React.FC<Props> = ({ campaignId }) => {
           <Text style={styles.memberXp}>{m.total_xp} XP</Text>
         </View>
       ))}
+
+      {/* Redeem / Edit Loot Modal (with Polaroid & Note) */}
+      <RedeemLootModal
+        visible={Boolean(redeemModalItem)}
+        campaignId={campaignId}
+        item={redeemModalItem}
+        mode={redeemModalMode}
+        onClose={() => setRedeemModalItem(null)}
+        onSuccess={handleRedeemSuccess}
+      />
+
+      {/* Lightbox for Redeemed Loot Polaroid */}
+      <ImageLightboxModal
+        visible={Boolean(lightboxState)}
+        imageUri={lightboxState?.uri || null}
+        title={lightboxState?.title || ""}
+        note={lightboxState?.note}
+        onClose={() => setLightboxState(null)}
+      />
 
       {/* Character Avatar Builder Modal */}
       <AvatarBuilderModal
@@ -996,6 +1049,50 @@ const styles = StyleSheet.create({
     borderRadius: theme.radius.pill,
   },
   redeemedText: { color: theme.colors.inkMuted, fontWeight: "700", fontSize: 12 },
+  redeemedCardCol: {
+    flex: 1,
+    gap: 8,
+  },
+  redeemedTopRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  redemptionNote: {
+    fontSize: 13.5,
+    fontStyle: "italic",
+    color: theme.colors.ink,
+    lineHeight: 19,
+  },
+  redeemedFooterRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  redeemedThumbWrap: {
+    borderRadius: theme.radius.sm,
+    overflow: "hidden",
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+  },
+  redeemedThumb: {
+    width: 64,
+    height: 48,
+  },
+  editRedemptionBtn: {
+    backgroundColor: theme.colors.surface,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: theme.radius.pill,
+  },
+  editRedemptionBtnText: {
+    fontSize: 11.5,
+    fontWeight: "700",
+    color: theme.colors.ink,
+  },
   memberRow: {
     flexDirection: "row",
     alignItems: "center",

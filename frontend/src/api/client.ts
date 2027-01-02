@@ -432,6 +432,8 @@ export async function completeQuestApi(
     note?: string;
     polaroid_url?: string;
     original_local_uri?: string;
+    completed_lat?: number;
+    completed_lng?: number;
     client_completed_at?: string;
   }
 ): Promise<QuestCompleteResponse> {
@@ -445,7 +447,14 @@ export async function completeQuestApi(
 export async function updateCompletionApi(
   campaignId: string,
   questId: string,
-  payload: { note?: string; polaroid_url?: string; original_local_uri?: string }
+  payload: {
+    note?: string;
+    polaroid_url?: string;
+    original_local_uri?: string;
+    completed_lat?: number;
+    completed_lng?: number;
+    clear_location?: boolean;
+  }
 ): Promise<QuestCompleteResponse> {
   const { data } = await api.patch<QuestCompleteResponse>(
     `/campaigns/${campaignId}/quests/${questId}/completion`,
@@ -594,10 +603,33 @@ export async function fetchMyInventory(campaignId: string): Promise<InventoryIte
 
 export async function redeemInventoryItem(
   campaignId: string,
-  inventoryId: string
+  inventoryId: string,
+  payload?: {
+    note?: string;
+    polaroid_url?: string;
+    original_local_uri?: string;
+    client_completed_at?: string;
+  }
 ): Promise<InventoryItemOut> {
   const { data } = await api.post<InventoryItemOut>(
-    `/campaigns/${campaignId}/loot/inventory/${inventoryId}/redeem`
+    `/campaigns/${campaignId}/loot/inventory/${inventoryId}/redeem`,
+    payload ?? {}
+  );
+  return data;
+}
+
+export async function updateLootRedemptionApi(
+  campaignId: string,
+  inventoryId: string,
+  payload: {
+    note?: string;
+    polaroid_url?: string;
+    original_local_uri?: string;
+  }
+): Promise<InventoryItemOut> {
+  const { data } = await api.patch<InventoryItemOut>(
+    `/campaigns/${campaignId}/loot/inventory/${inventoryId}/redemption`,
+    payload
   );
   return data;
 }

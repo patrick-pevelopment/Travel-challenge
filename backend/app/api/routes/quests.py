@@ -850,6 +850,7 @@ async def complete_quest(
         q_type_ids = [at.quest_type_id for at in quest.assigned_types]
         xp_awarded, perk_type, perk_mult = calculate_highest_perk_xp(quest.base_xp, q_type_ids, perks_map)
 
+    has_coords = payload.completed_lat is not None and payload.completed_lng is not None
     event = FeedEvent(
         campaign_id=campaign_id,
         user_id=member.user_id,
@@ -863,6 +864,8 @@ async def complete_quest(
         note=payload.note,
         polaroid_url=payload.polaroid_url,
         original_local_uri=payload.original_local_uri,
+        completed_lat=payload.completed_lat if has_coords else None,
+        completed_lng=payload.completed_lng if has_coords else None,
         client_completed_at=payload.client_completed_at,
     )
     db.add(event)
@@ -948,6 +951,7 @@ async def complete_quest(
             selectinload(FeedEvent.user),
             selectinload(FeedEvent.reactions),
             selectinload(FeedEvent.chapter),
+            selectinload(FeedEvent.inventory_item),
             selectinload(FeedEvent.quest)
             .selectinload(Quest.assigned_types)
             .selectinload(QuestAssignedType.quest_type),
@@ -1001,6 +1005,7 @@ async def update_my_completion(
             selectinload(FeedEvent.user),
             selectinload(FeedEvent.reactions),
             selectinload(FeedEvent.chapter),
+            selectinload(FeedEvent.inventory_item),
             selectinload(FeedEvent.quest)
             .selectinload(Quest.assigned_types)
             .selectinload(QuestAssignedType.quest_type),
@@ -1024,6 +1029,12 @@ async def update_my_completion(
         event.polaroid_url = payload.polaroid_url
     if payload.original_local_uri is not None:
         event.original_local_uri = payload.original_local_uri
+    if payload.clear_location:
+        event.completed_lat = None
+        event.completed_lng = None
+    elif payload.completed_lat is not None and payload.completed_lng is not None:
+        event.completed_lat = payload.completed_lat
+        event.completed_lng = payload.completed_lng
 
     await db.commit()
     serialized = (await serialize_feed_events(db, campaign_id, [event], member.user_id))[0]

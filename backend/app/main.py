@@ -169,6 +169,14 @@ def _ensure_schema_migrations(sync_conn) -> None:
         if "chapter_id" not in fe_columns:
             uuid_type = "UUID" if is_postgres else "CHAR(32)"
             sync_conn.execute(text(f"ALTER TABLE feed_events ADD COLUMN chapter_id {uuid_type}"))
+        if "inventory_item_id" not in fe_columns:
+            uuid_type = "UUID" if is_postgres else "CHAR(32)"
+            sync_conn.execute(text(f"ALTER TABLE feed_events ADD COLUMN inventory_item_id {uuid_type}"))
+        float_type = "DOUBLE PRECISION" if is_postgres else "REAL"
+        if "completed_lat" not in fe_columns:
+            sync_conn.execute(text(f"ALTER TABLE feed_events ADD COLUMN completed_lat {float_type}"))
+        if "completed_lng" not in fe_columns:
+            sync_conn.execute(text(f"ALTER TABLE feed_events ADD COLUMN completed_lng {float_type}"))
         if is_postgres:
             sync_conn.execute(text("ALTER TABLE feed_events DROP CONSTRAINT IF EXISTS ck_feed_events_type"))
             sync_conn.execute(

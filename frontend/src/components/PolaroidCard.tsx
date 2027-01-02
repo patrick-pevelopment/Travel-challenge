@@ -69,13 +69,8 @@ export const PolaroidCard: React.FC<Props> = ({
     );
   }
 
-  if (event.event_type !== "quest_completed") {
-    const icon =
-      event.event_type === "level_up"
-        ? "⬆️"
-        : event.event_type === "loot_redeemed"
-          ? "🎁"
-          : "👋";
+  if (event.event_type !== "quest_completed" && event.event_type !== "loot_redeemed") {
+    const icon = event.event_type === "level_up" ? "⬆️" : "👋";
 
     return (
       <View style={styles.systemCard}>
@@ -90,10 +85,25 @@ export const PolaroidCard: React.FC<Props> = ({
     );
   }
 
+  const isLootRedemption = event.event_type === "loot_redeemed";
+  const cardTitle = isLootRedemption
+    ? event.loot_title
+      ? `${event.loot_icon ? `${event.loot_icon} ` : "🎁 "}${event.loot_title}`
+      : event.note || "🎁 Loot eingelöst"
+    : event.quest_title || "Quest abgeschlossen";
+  const displayNote =
+    isLootRedemption && !event.loot_title ? null : event.note;
+
   const reactionsByEmoji = new Map(event.reactions.map((r) => [r.emoji, r]));
 
   return (
-    <View style={[styles.card, imageUri ? styles.polaroidFrame : null]}>
+    <View
+      style={[
+        styles.card,
+        imageUri ? styles.polaroidFrame : null,
+        isLootRedemption ? styles.lootCardAccent : null,
+      ]}
+    >
       <View style={styles.header}>
         <AvatarBadge
           name={event.character_name}
@@ -108,20 +118,35 @@ export const PolaroidCard: React.FC<Props> = ({
           <Text style={styles.timestamp}>{formatTime(event.synced_at)}</Text>
         </View>
         <View style={styles.badgesCol}>
-          {event.xp_awarded > 0 && (
-            <View style={styles.xpBadge}>
-              <Text style={styles.xpBadgeText}>+{event.xp_awarded} XP</Text>
-            </View>
-          )}
-          {event.is_first_claim_winner && (
-            <View style={styles.firstClaimBadge}>
-              <Text style={styles.firstClaimText}>First-Claim</Text>
-            </View>
-          )}
-          {event.is_late_first_claim && (
-            <View style={styles.memoryBadge}>
-              <Text style={styles.memoryText}>Erinnerung</Text>
-            </View>
+          {isLootRedemption ? (
+            <>
+              <View style={styles.lootBadge}>
+                <Text style={styles.lootBadgeText}>🎁 Loot eingelöst</Text>
+              </View>
+              {event.loot_xp_cost && event.loot_xp_cost > 0 ? (
+                <View style={styles.memoryBadge}>
+                  <Text style={styles.memoryText}>{event.loot_xp_cost} XP</Text>
+                </View>
+              ) : null}
+            </>
+          ) : (
+            <>
+              {event.xp_awarded > 0 && (
+                <View style={styles.xpBadge}>
+                  <Text style={styles.xpBadgeText}>+{event.xp_awarded} XP</Text>
+                </View>
+              )}
+              {event.is_first_claim_winner && (
+                <View style={styles.firstClaimBadge}>
+                  <Text style={styles.firstClaimText}>First-Claim</Text>
+                </View>
+              )}
+              {event.is_late_first_claim && (
+                <View style={styles.memoryBadge}>
+                  <Text style={styles.memoryText}>Erinnerung</Text>
+                </View>
+              )}
+            </>
           )}
         </View>
       </View>
@@ -152,31 +177,37 @@ export const PolaroidCard: React.FC<Props> = ({
       <ImageLightboxModal
         visible={lightboxOpen}
         imageUri={imageUri || null}
-        title={event.quest_title || "Quest abgeschlossen"}
+        title={cardTitle}
         subtitle={`${event.character_name} · ${formatTime(event.synced_at)}`}
-        note={event.note}
+        note={displayNote}
         onClose={() => setLightboxOpen(false)}
       />
 
       <View style={styles.body}>
-        <Text style={styles.questTitle}>{event.quest_title || "Quest abgeschlossen"}</Text>
+        <Text style={styles.questTitle}>{cardTitle}</Text>
 
-        <View style={styles.typeRow}>
-          {event.quest_types.map((t) => (
-            <View key={t.id} style={styles.typePill}>
-              <Text style={styles.typePillText}>{t.name}</Text>
-            </View>
-          ))}
-          {event.applied_perk_multiplier && event.applied_perk_multiplier > 1 ? (
-            <View style={styles.perkPill}>
-              <Text style={styles.perkPillText}>
-                {Math.round((event.applied_perk_multiplier - 1) * 100)}% Klassen-Perk
-              </Text>
-            </View>
-          ) : null}
-        </View>
+        {isLootRedemption && event.loot_description ? (
+          <Text style={styles.lootDesc}>{event.loot_description}</Text>
+        ) : null}
 
-        {event.note ? <Text style={styles.note}>„{event.note}“</Text> : null}
+        {!isLootRedemption && (event.quest_types.length > 0 || (event.applied_perk_multiplier && event.applied_perk_multiplier > 1)) ? (
+          <View style={styles.typeRow}>
+            {event.quest_types.map((t) => (
+              <View key={t.id} style={styles.typePill}>
+                <Text style={styles.typePillText}>{t.name}</Text>
+              </View>
+            ))}
+            {event.applied_perk_multiplier && event.applied_perk_multiplier > 1 ? (
+              <View style={styles.perkPill}>
+                <Text style={styles.perkPillText}>
+                  {Math.round((event.applied_perk_multiplier - 1) * 100)}% Klassen-Perk
+                </Text>
+              </View>
+            ) : null}
+          </View>
+        ) : null}
+
+        {displayNote ? <Text style={styles.note}>„{displayNote}“</Text> : null}
 
         <View style={styles.reactionBar}>
           {QUICK_EMOJIS.map((emoji) => {
@@ -216,6 +247,26 @@ const styles = StyleSheet.create({
   },
   polaroidFrame: {
     paddingBottom: 18,
+  },
+  lootCardAccent: {
+    borderColor: theme.colors.gold,
+    borderWidth: 1.5,
+  },
+  lootBadge: {
+    backgroundColor: theme.colors.goldSoft,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: theme.radius.pill,
+  },
+  lootBadgeText: {
+    color: theme.colors.gold,
+    fontWeight: "800",
+    fontSize: 12,
+  },
+  lootDesc: {
+    fontSize: 13,
+    color: theme.colors.inkMuted,
+    lineHeight: 18,
   },
   header: {
     flexDirection: "row",
