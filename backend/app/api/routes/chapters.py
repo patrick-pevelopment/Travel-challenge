@@ -16,6 +16,7 @@ from app.models.models import (
     utcnow,
 )
 from app.schemas.schemas import (
+    AvatarConfig,
     ChapterCreateRequest,
     ChapterLeaderboardEntryOut,
     ChapterOut,
@@ -198,6 +199,7 @@ async def build_chapter_recap(
                 rank=idx,
                 user_id=m.user_id,
                 character_name=row["char_name"],
+                avatar_config=AvatarConfig.from_json(m.user.avatar_config) if m.user else None,
                 class_id=m.class_id,
                 class_name=m.player_class.name if m.player_class else None,
                 class_icon=m.player_class.icon if m.player_class else None,

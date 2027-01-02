@@ -1338,4 +1338,103 @@ async def test_chapter_reordering_planned_and_active(client):
     assert [c["title"] for c in r2.json()] == ["Osaka", "Kyoto", "Tokio"]
 
 
+@pytest.mark.asyncio
+async def test_character_avatar_customization_and_propagation(client):
+    user = await _dev_login(client, "avatar-hero@example.com", "Avatar Hero")
+
+    # 1. Initially avatar_config is None
+    me_initial = (await client.get("/api/v1/auth/me", headers=user["headers"])).json()
+    assert me_initial["avatar_config"] is None
+
+    # 2. Invalid hex color or unknown style is rejected with 422
+    bad_resp = await client.patch(
+        "/api/v1/auth/me",
+        headers=user["headers"],
+        json={"avatar_config": {"eye_color": "not-a-hex", "headwear": "viking_helmet"}},
+    )
+    assert bad_resp.status_code == 422
+
+    # 3. Save a complete custom character configuration covering all 9 categories
+    custom_avatar = {
+        "head_shape": "heart",
+        "skin_tone": "#E0AC80",
+        "eye_color": "#16A34A",
+        "hair_style": "spiky",
+        "hair_color": "#B84325",
+        "headwear": "explorer_hat",
+        "headwear_color": "#785A3D",
+        "sunglasses": "aviator",
+        "sunglasses_color": "#1E293B",
+        "top_style": "jacket",
+        "top_color": "#1F6F5B",
+        "pants_style": "cargo",
+        "pants_color": "#334155",
+        "shoes_style": "hiking_boots",
+        "shoes_color": "#B45309",
+        "bag_style": "backpack",
+        "bag_color": "#C84B31",
+    }
+    patch_resp = await client.patch(
+        "/api/v1/auth/me",
+        headers=user["headers"],
+        json={"avatar_config": custom_avatar},
+    )
+    assert patch_resp.status_code == 200, patch_resp.text
+    assert patch_resp.json()["avatar_config"] == custom_avatar
+
+    # 4. Create campaign with a chapter, start it, complete a quest -> verify avatar_config in
+    #    campaign detail, feed events, and chapter recap leaderboard
+    camp_resp = await client.post(
+        "/api/v1/campaigns",
+        headers=user["headers"],
+        json={
+            "title": "Avatar Reise",
+            "import_package_ids": [],
+            "chapters": [{"title": "Start-Etappe"}],
+        },
+    )
+    assert camp_resp.status_code == 201, camp_resp.text
+    camp = camp_resp.json()
+    cid = camp["id"]
+    ch_id = camp["chapters"][0]["id"]
+    assert camp["my_membership"]["avatar_config"] == custom_avatar
+    assert camp["members"][0]["avatar_config"] == custom_avatar
+
+    await client.post(f"/api/v1/campaigns/{cid}/start", headers=user["headers"])
+
+    q_resp = await client.post(
+        f"/api/v1/campaigns/{cid}/quests",
+        headers=user["headers"],
+        json={
+            "title": "Selfie mit Entdecker-Hut",
+            "scope": "general",
+            "chapter_id": ch_id,
+            "base_xp": 120,
+            "type_ids": ["explorer"],
+        },
+    )
+    assert q_resp.status_code == 201
+    qid = q_resp.json()["id"]
+
+    comp_resp = await client.post(
+        f"/api/v1/campaigns/{cid}/quests/{qid}/complete",
+        headers=user["headers"],
+        json={"note": "Neuer Look!"},
+    )
+    assert comp_resp.status_code == 200
+    assert comp_resp.json()["event"]["avatar_config"] == custom_avatar
+
+    feed = (await client.get(f"/api/v1/campaigns/{cid}/feed", headers=user["headers"])).json()
+    assert feed[0]["avatar_config"] == custom_avatar
+
+    recap = (
+        await client.get(
+            f"/api/v1/campaigns/{cid}/chapters/{ch_id}/recap",
+            headers=user["headers"],
+        )
+    ).json()
+    assert recap["leaderboard"][0]["avatar_config"] == custom_avatar
+
+
+
 

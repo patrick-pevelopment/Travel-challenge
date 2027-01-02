@@ -1,4 +1,5 @@
 import axios from "axios";
+import type { AvatarConfig } from "../types/avatar";
 import type {
   AuthResponse,
   CampaignDetailOut,
@@ -105,6 +106,7 @@ export async function updateMyUserProfile(payload: {
   default_class_id?: string;
   personal_loot_template_id?: string;
   clear_personal_loot?: boolean;
+  avatar_config?: AvatarConfig;
 }): Promise<UserOut> {
   const { data } = await api.patch<UserOut>("/auth/me", payload);
   return data;

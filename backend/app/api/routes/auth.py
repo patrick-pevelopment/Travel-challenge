@@ -11,6 +11,7 @@ from app.core.security import create_access_token, verify_google_id_token
 from app.models.models import LootTemplate, PlayerClass, User, UserDevice
 from app.schemas.schemas import (
     AuthResponse,
+    AvatarConfig,
     DevLoginRequest,
     DeviceRegisterRequest,
     GoogleLoginRequest,
@@ -34,6 +35,7 @@ async def _format_user_out(db: AsyncSession, user: User) -> UserOut:
         email=user.email,
         display_name=user.display_name,
         avatar_url=user.avatar_url,
+        avatar_config=AvatarConfig.from_json(user.avatar_config),
         default_class_id=user.default_class_id,
         default_class_name=default_class.name if default_class else None,
         default_class_icon=default_class.icon if default_class else None,
@@ -145,6 +147,9 @@ async def update_me(
         if not lt:
             raise HTTPException(status_code=400, detail="Ungültiger Loot aus dem Katalog.")
         user.personal_loot_template_id = lt.id
+
+    if payload.avatar_config is not None:
+        user.avatar_config = payload.avatar_config.to_json()
 
     await db.commit()
     await db.refresh(user)

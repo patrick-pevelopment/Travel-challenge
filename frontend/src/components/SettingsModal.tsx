@@ -23,6 +23,8 @@ import {
 } from "../api/client";
 import { useAppStore } from "../store/useAppStore";
 import { theme } from "../theme";
+import { AvatarBuilderModal } from "./AvatarBuilderModal";
+import { CharacterAvatar } from "./CharacterAvatar";
 
 type UpdateStatusTone = "neutral" | "info" | "success" | "warning" | "error";
 
@@ -71,6 +73,7 @@ export const SettingsModal: React.FC = () => {
   const logout = useAppStore((s) => s.logout);
 
   const [savingClassId, setSavingClassId] = useState<string | null>(null);
+  const [avatarBuilderOpen, setAvatarBuilderOpen] = useState(false);
   const [lootPickerOpen, setLootPickerOpen] = useState(false);
   const [lootSearch, setLootSearch] = useState("");
   const [savingLoot, setSavingLoot] = useState(false);
@@ -294,6 +297,41 @@ export const SettingsModal: React.FC = () => {
               </View>
             )}
 
+            {/* Character Avatar Card */}
+            {user && (
+              <View style={styles.card}>
+                <Text style={styles.sectionTitle}>🧙 Mein Charakter-Avatar</Text>
+                <View style={styles.avatarCardRow}>
+                  <Pressable
+                    style={styles.avatarPreviewFrame}
+                    onPress={() => setAvatarBuilderOpen(true)}
+                  >
+                    <CharacterAvatar
+                      config={user.avatar_config}
+                      mode="full"
+                      width={78}
+                      height={112}
+                    />
+                  </Pressable>
+                  <View style={{ flex: 1, gap: 8 }}>
+                    <Text style={styles.cardTitle}>
+                      {user.avatar_config ? "Eigener Reise-Charakter" : "Charakter erstellen"}
+                    </Text>
+                    <Text style={styles.hint}>
+                      Passe Kopf, Augenfarbe, Haare, Kopfbedeckung, Sonnenbrille, Oberteil, Hose,
+                      Schuhe und Rucksack/Tasche frei an.
+                    </Text>
+                    <Pressable
+                      style={styles.primaryBtn}
+                      onPress={() => setAvatarBuilderOpen(true)}
+                    >
+                      <Text style={styles.primaryBtnText}>🎨 Avatar gestalten</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              </View>
+            )}
+
             {/* Default Player Class Card */}
             {user && (
               <View style={styles.card}>
@@ -498,6 +536,14 @@ export const SettingsModal: React.FC = () => {
         </View>
       </View>
 
+      {/* Character Avatar Builder Modal */}
+      <AvatarBuilderModal
+        visible={avatarBuilderOpen}
+        initialConfig={user?.avatar_config}
+        characterName={user?.display_name}
+        onClose={() => setAvatarBuilderOpen(false)}
+      />
+
       {/* Personal Loot Catalog Picker Modal */}
       <Modal
         visible={lootPickerOpen}
@@ -690,6 +736,21 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
+  },
+  avatarCardRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  avatarPreviewFrame: {
+    width: 88,
+    height: 120,
+    borderRadius: theme.radius.md,
+    backgroundColor: theme.colors.bg,
+    borderWidth: 1.5,
+    borderColor: theme.colors.border,
+    alignItems: "center",
+    justifyContent: "center",
   },
   accountName: {
     fontSize: 15,

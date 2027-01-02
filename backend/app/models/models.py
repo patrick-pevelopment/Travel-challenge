@@ -32,6 +32,7 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False, index=True)
     display_name: Mapped[str] = mapped_column(String(120), nullable=False)
     avatar_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    avatar_config: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     google_sub: Mapped[Optional[str]] = mapped_column(String(255), unique=True, nullable=True)
     default_class_id: Mapped[Optional[str]] = mapped_column(String(64), ForeignKey("player_classes.id"), nullable=True)
     personal_loot_template_id: Mapped[Optional[str]] = mapped_column(

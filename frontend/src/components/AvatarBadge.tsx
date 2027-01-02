@@ -2,6 +2,8 @@ import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 import Svg, { Circle, Path, Polygon } from "react-native-svg";
 import { theme } from "../theme";
+import type { AvatarConfig } from "../types/avatar";
+import { CharacterAvatar } from "./CharacterAvatar";
 
 interface Props {
   name: string;
@@ -9,6 +11,7 @@ interface Props {
   frameColor?: string;
   gearBadge?: string;
   classIcon?: string | null;
+  avatarConfig?: Partial<AvatarConfig> | null;
   size?: number;
 }
 
@@ -29,11 +32,13 @@ export const AvatarBadge: React.FC<Props> = ({
   frameColor = "#94A3B8",
   gearBadge = "backpack",
   classIcon,
+  avatarConfig,
   size = 54,
 }) => {
   const initial = (name || "?").trim().charAt(0).toUpperCase();
   const hasAura = level >= 5;
   const ringStroke = hasAura ? 4 : 3;
+  const innerDiameter = Math.round((size + 8) * (50 / 64));
 
   return (
     <View style={[styles.container, { width: size + 8, height: size + 8 }]}>
@@ -68,9 +73,29 @@ export const AvatarBadge: React.FC<Props> = ({
         )}
       </Svg>
 
-      <Text style={[styles.avatarText, { fontSize: size * 0.4 }]}>
-        {classIcon || initial}
-      </Text>
+      {avatarConfig ? (
+        <View
+          style={[
+            styles.avatarClip,
+            {
+              width: innerDiameter,
+              height: innerDiameter,
+              borderRadius: innerDiameter / 2,
+            },
+          ]}
+        >
+          <CharacterAvatar
+            config={avatarConfig}
+            mode="portrait"
+            width={innerDiameter}
+            height={innerDiameter}
+          />
+        </View>
+      ) : (
+        <Text style={[styles.avatarText, { fontSize: size * 0.4 }]}>
+          {classIcon || initial}
+        </Text>
+      )}
 
       <View style={[styles.levelPill, { backgroundColor: frameColor }]}>
         <Text style={styles.levelText}>Lv.{level}</Text>
@@ -88,6 +113,11 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     position: "relative",
+  },
+  avatarClip: {
+    overflow: "hidden",
+    alignItems: "center",
+    justifyContent: "center",
   },
   avatarText: {
     fontWeight: "700",

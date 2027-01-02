@@ -1,9 +1,47 @@
+import json
 from datetime import datetime
 from decimal import Decimal
 from typing import Literal, Optional
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
+
+
+# ---------- Character Avatar ----------
+
+class AvatarConfig(BaseModel):
+    head_shape: Literal["oval", "round", "square", "heart"] = "oval"
+    skin_tone: str = Field(default="#F2C6A0", pattern=r"^#[0-9A-Fa-f]{6}$")
+    eye_color: str = Field(default="#3B82F6", pattern=r"^#[0-9A-Fa-f]{6}$")
+    hair_style: Literal["none", "short", "spiky", "side_part", "long", "curly", "ponytail", "bob"] = "short"
+    hair_color: str = Field(default="#3D2B1F", pattern=r"^#[0-9A-Fa-f]{6}$")
+    headwear: Literal["none", "cap", "beanie", "bucket_hat", "explorer_hat", "headband", "crown"] = "none"
+    headwear_color: str = Field(default="#C84B31", pattern=r"^#[0-9A-Fa-f]{6}$")
+    sunglasses: Literal["none", "aviator", "wayfarer", "round", "sport", "star"] = "none"
+    sunglasses_color: str = Field(default="#1E293B", pattern=r"^#[0-9A-Fa-f]{6}$")
+    top_style: Literal["tshirt", "hoodie", "jacket", "shirt", "sweater", "tank"] = "tshirt"
+    top_color: str = Field(default="#1F6F5B", pattern=r"^#[0-9A-Fa-f]{6}$")
+    pants_style: Literal["jeans", "cargo", "shorts", "chino", "jogger", "skirt"] = "jeans"
+    pants_color: str = Field(default="#2B4C7E", pattern=r"^#[0-9A-Fa-f]{6}$")
+    shoes_style: Literal["sneakers", "hiking_boots", "sandals", "boots", "loafers"] = "sneakers"
+    shoes_color: str = Field(default="#334155", pattern=r"^#[0-9A-Fa-f]{6}$")
+    bag_style: Literal["none", "backpack", "daypack", "crossbody", "fanny_pack", "camera_bag"] = "backpack"
+    bag_color: str = Field(default="#B45309", pattern=r"^#[0-9A-Fa-f]{6}$")
+
+    @classmethod
+    def from_json(cls, raw: Optional[str]) -> Optional["AvatarConfig"]:
+        if not raw:
+            return None
+        try:
+            data = json.loads(raw)
+            if not isinstance(data, dict):
+                return None
+            return cls.model_validate(data)
+        except Exception:
+            return None
+
+    def to_json(self) -> str:
+        return self.model_dump_json()
 
 
 # ---------- Auth & User ----------
@@ -53,6 +91,7 @@ class UserOut(BaseModel):
     email: str
     display_name: str
     avatar_url: Optional[str] = None
+    avatar_config: Optional[AvatarConfig] = None
     default_class_id: Optional[str] = None
     default_class_name: Optional[str] = None
     default_class_icon: Optional[str] = None
@@ -66,6 +105,7 @@ class UserProfileUpdateRequest(BaseModel):
     default_class_id: Optional[str] = None
     personal_loot_template_id: Optional[str] = None
     clear_personal_loot: bool = False
+    avatar_config: Optional[AvatarConfig] = None
 
 
 class AuthResponse(BaseModel):
@@ -165,6 +205,7 @@ class ChapterLeaderboardEntryOut(BaseModel):
     rank: int
     user_id: UUID
     character_name: str
+    avatar_config: Optional[AvatarConfig] = None
     class_id: Optional[str] = None
     class_name: Optional[str] = None
     class_icon: Optional[str] = None
@@ -223,6 +264,7 @@ class CampaignMemberOut(BaseModel):
     display_name: str
     email: str
     avatar_url: Optional[str] = None
+    avatar_config: Optional[AvatarConfig] = None
     role: Literal["ADMIN", "PLAYER"]
     status: Literal["PENDING", "ACTIVE", "REJECTED"]
     class_id: Optional[str] = None
@@ -477,6 +519,7 @@ class FeedEventOut(BaseModel):
     campaign_id: UUID
     user_id: UUID
     character_name: str
+    avatar_config: Optional[AvatarConfig] = None
     class_id: Optional[str] = None
     class_icon: Optional[str] = None
     user_level: int = 1

@@ -110,6 +110,7 @@ export const ChapterRecapModal: React.FC<Props> = ({
                         level={entry.current_level}
                         frameColor={entry.frame_color}
                         classIcon={entry.class_icon}
+                        avatarConfig={entry.avatar_config}
                         size={38}
                       />
                       <View style={styles.leaderMeta}>

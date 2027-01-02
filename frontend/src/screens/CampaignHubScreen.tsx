@@ -19,6 +19,8 @@ import {
   fetchPlayerClasses,
   joinCampaign,
 } from "../api/client";
+import { AvatarBuilderModal } from "../components/AvatarBuilderModal";
+import { CharacterAvatar } from "../components/CharacterAvatar";
 import { CreateCampaignWizardModal } from "../components/CreateCampaignWizardModal";
 import { useAppStore } from "../store/useAppStore";
 import { theme } from "../theme";
@@ -34,6 +36,7 @@ export const CampaignHubScreen: React.FC = () => {
 
   const [createOpen, setCreateOpen] = useState(false);
   const [joinOpen, setJoinOpen] = useState(false);
+  const [avatarBuilderOpen, setAvatarBuilderOpen] = useState(false);
 
   const [charName, setCharName] = useState(user?.display_name || "");
   const [selectedClass, setSelectedClass] = useState(user?.default_class_id || "map_ranger");
@@ -112,6 +115,18 @@ export const CampaignHubScreen: React.FC = () => {
   return (
     <View style={styles.container}>
       <View style={styles.topBar}>
+        <Pressable
+          style={styles.hubAvatarBtn}
+          onPress={() => setAvatarBuilderOpen(true)}
+          accessibilityLabel="Charakter-Avatar bearbeiten"
+        >
+          <CharacterAvatar
+            config={user?.avatar_config}
+            mode="portrait"
+            width={44}
+            height={44}
+          />
+        </Pressable>
         <View style={{ flex: 1, paddingRight: 8 }}>
           <Text style={styles.greeting}>Hallo, {user?.display_name}</Text>
           <Text style={styles.title}>Deine Reise-Kampagnen</Text>
@@ -308,6 +323,13 @@ export const CampaignHubScreen: React.FC = () => {
           </ScrollView>
         </View>
       </Modal>
+
+      <AvatarBuilderModal
+        visible={avatarBuilderOpen}
+        initialConfig={user?.avatar_config}
+        characterName={user?.display_name}
+        onClose={() => setAvatarBuilderOpen(false)}
+      />
     </View>
   );
 };
@@ -319,6 +341,18 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     alignItems: "center",
     marginBottom: 16,
+    gap: 10,
+  },
+  hubAvatarBtn: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: theme.colors.surface,
+    borderWidth: 2,
+    borderColor: theme.colors.primary,
+    overflow: "hidden",
+    alignItems: "center",
+    justifyContent: "center",
   },
   greeting: { fontSize: 13, color: theme.colors.inkMuted, fontWeight: "600" },
   title: { fontSize: 22, fontWeight: "900", color: theme.colors.ink },

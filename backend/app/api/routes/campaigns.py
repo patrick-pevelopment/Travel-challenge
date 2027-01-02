@@ -28,6 +28,7 @@ from app.models.models import (
     utcnow,
 )
 from app.schemas.schemas import (
+    AvatarConfig,
     CampaignCreateRequest,
     CampaignDetailOut,
     CampaignJoinRequest,
@@ -73,6 +74,7 @@ def format_member_out(
         display_name=member.user.display_name,
         email=member.user.email,
         avatar_url=member.user.avatar_url,
+        avatar_config=AvatarConfig.from_json(member.user.avatar_config),
         role=member.role,  # type: ignore[arg-type]
         status=member.status,  # type: ignore[arg-type]
         class_id=member.class_id,

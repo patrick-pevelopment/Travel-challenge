@@ -100,6 +100,7 @@ export const PolaroidCard: React.FC<Props> = ({
           level={event.user_level}
           frameColor={event.frame_color}
           classIcon={event.class_icon}
+          avatarConfig={event.avatar_config}
           size={42}
         />
         <View style={styles.headerMeta}>

@@ -16,6 +16,7 @@ from app.models.models import (
     QuestAssignedType,
 )
 from app.schemas.schemas import (
+    AvatarConfig,
     FeedEventOut,
     QuestTypeOut,
     ReactionSummaryOut,
@@ -74,12 +75,14 @@ async def serialize_feed_events(
             for emoji, uids in grouped.items()
         ]
 
+        user_obj = mem.user if mem else ev.user
         out.append(
             FeedEventOut(
                 id=ev.id,
                 campaign_id=ev.campaign_id,
                 user_id=ev.user_id,
                 character_name=char_name,
+                avatar_config=AvatarConfig.from_json(user_obj.avatar_config) if user_obj else None,
                 class_id=mem.class_id if mem else None,
                 class_icon=mem.player_class.icon if (mem and mem.player_class) else None,
                 user_level=tier.level,

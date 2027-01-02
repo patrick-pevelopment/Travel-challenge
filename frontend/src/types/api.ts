@@ -1,3 +1,5 @@
+import type { AvatarConfig } from "./avatar";
+
 export type LootScope = "general" | "country" | "city" | "place";
 
 export interface LootTemplateOut {
@@ -29,6 +31,7 @@ export interface UserOut {
   email: string;
   display_name: string;
   avatar_url?: string | null;
+  avatar_config?: AvatarConfig | null;
   default_class_id?: string | null;
   default_class_name?: string | null;
   default_class_icon?: string | null;
@@ -70,6 +73,7 @@ export interface CampaignMemberOut {
   display_name: string;
   email: string;
   avatar_url?: string | null;
+  avatar_config?: AvatarConfig | null;
   role: "ADMIN" | "PLAYER";
   status: "PENDING" | "ACTIVE" | "REJECTED";
   class_id?: string | null;
@@ -125,6 +129,7 @@ export interface ChapterLeaderboardEntryOut {
   rank: number;
   user_id: string;
   character_name: string;
+  avatar_config?: AvatarConfig | null;
   class_id?: string | null;
   class_name?: string | null;
   class_icon?: string | null;
@@ -245,6 +250,7 @@ export interface FeedEventOut {
   campaign_id: string;
   user_id: string;
   character_name: string;
+  avatar_config?: AvatarConfig | null;
   class_id?: string | null;
   class_icon?: string | null;
   user_level: number;

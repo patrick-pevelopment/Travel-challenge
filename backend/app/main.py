@@ -29,6 +29,8 @@ def _ensure_schema_migrations(sync_conn) -> None:
             sync_conn.execute(text("ALTER TABLE users ADD COLUMN default_class_id VARCHAR(64)"))
         if "personal_loot_template_id" not in user_columns:
             sync_conn.execute(text("ALTER TABLE users ADD COLUMN personal_loot_template_id VARCHAR(96)"))
+        if "avatar_config" not in user_columns:
+            sync_conn.execute(text("ALTER TABLE users ADD COLUMN avatar_config TEXT"))
 
     if "loot_templates" in table_names:
         lt_columns = {col["name"] for col in inspector.get_columns("loot_templates")}

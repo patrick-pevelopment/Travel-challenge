@@ -20,6 +20,8 @@ import {
   updateMyCampaignProfile,
 } from "../api/client";
 import { AvatarBadge } from "../components/AvatarBadge";
+import { AvatarBuilderModal } from "../components/AvatarBuilderModal";
+import { CharacterAvatar } from "../components/CharacterAvatar";
 import { useAppStore } from "../store/useAppStore";
 import { theme } from "../theme";
 import type { AvailableLootOut } from "../types/api";
@@ -48,6 +50,7 @@ export const LootScreen: React.FC<Props> = ({ campaignId }) => {
   const setSettingsOpen = useAppStore((s) => s.setSettingsOpen);
 
   const [classModalOpen, setClassModalOpen] = useState(false);
+  const [avatarBuilderOpen, setAvatarBuilderOpen] = useState(false);
   const [selectedClassId, setSelectedClassId] = useState<string | null>(null);
   const [savingClass, setSavingClass] = useState(false);
   const [purchasingKey, setPurchasingKey] = useState<string | null>(null);
@@ -241,17 +244,25 @@ export const LootScreen: React.FC<Props> = ({ campaignId }) => {
       {/* My RPG Hero Card */}
       {my && (
         <View style={styles.heroCard}>
-          <AvatarBadge
-            name={my.character_name || my.display_name}
-            level={my.current_level}
-            frameColor={my.frame_color}
-            gearBadge={my.gear_badge}
-            classIcon={my.class_icon}
-            size={66}
-          />
+          <Pressable
+            style={[styles.heroAvatarFrame, { borderColor: my.frame_color || theme.colors.border }]}
+            onPress={() => setAvatarBuilderOpen(true)}
+            accessibilityLabel="Charakter-Avatar bearbeiten"
+          >
+            <CharacterAvatar
+              config={my.avatar_config || user?.avatar_config}
+              mode="full"
+              width={74}
+              height={106}
+            />
+            <View style={[styles.heroLevelPill, { backgroundColor: my.frame_color || theme.colors.primary }]}>
+              <Text style={styles.heroLevelText}>Lv.{my.current_level}</Text>
+            </View>
+          </Pressable>
           <View style={{ flex: 1, marginLeft: 14 }}>
             <Text style={styles.heroName}>{my.character_name || my.display_name}</Text>
             <Text style={styles.heroSub}>
+              {my.class_icon ? `${my.class_icon} ` : ""}
               {my.class_name || "Abenteurer"} · {my.level_title}
             </Text>
             <View style={styles.xpBarTrack}>
@@ -263,15 +274,23 @@ export const LootScreen: React.FC<Props> = ({ campaignId }) => {
                 ? `· Level ${my.current_level + 1} ab ${my.next_level_xp} XP`
                 : "(Max Level!)"}
             </Text>
-            {campaignStatus !== "COMPLETED" && (
-              <Pressable style={styles.changeClassBtn} onPress={openClassModal}>
-                <Text style={styles.changeClassBtnText}>
-                  {my.can_change_class_free
-                    ? "🔄 Klasse wechseln (kostenlos)"
-                    : `⚔️ Klasse wechseln (${my.class_change_xp_cost} XP)`}
-                </Text>
+            <View style={styles.heroActionsRow}>
+              <Pressable
+                style={[styles.changeClassBtn, styles.editAvatarBtn]}
+                onPress={() => setAvatarBuilderOpen(true)}
+              >
+                <Text style={styles.editAvatarBtnText}>🎨 Avatar</Text>
               </Pressable>
-            )}
+              {campaignStatus !== "COMPLETED" && (
+                <Pressable style={styles.changeClassBtn} onPress={openClassModal}>
+                  <Text style={styles.changeClassBtnText}>
+                    {my.can_change_class_free
+                      ? "🔄 Klasse wechseln"
+                      : `⚔️ Klasse (${my.class_change_xp_cost} XP)`}
+                  </Text>
+                </Pressable>
+              )}
+            </View>
           </View>
         </View>
       )}
@@ -516,6 +535,7 @@ export const LootScreen: React.FC<Props> = ({ campaignId }) => {
             frameColor={m.frame_color}
             gearBadge={m.gear_badge}
             classIcon={m.class_icon}
+            avatarConfig={m.avatar_config}
             size={42}
           />
           <View style={{ flex: 1, marginLeft: 10 }}>
@@ -527,6 +547,14 @@ export const LootScreen: React.FC<Props> = ({ campaignId }) => {
           <Text style={styles.memberXp}>{m.total_xp} XP</Text>
         </View>
       ))}
+
+      {/* Character Avatar Builder Modal */}
+      <AvatarBuilderModal
+        visible={avatarBuilderOpen}
+        initialConfig={my?.avatar_config || user?.avatar_config}
+        characterName={my?.character_name || user?.display_name}
+        onClose={() => setAvatarBuilderOpen(false)}
+      />
 
       {/* Class Change Modal */}
       <Modal
@@ -647,6 +675,44 @@ const styles = StyleSheet.create({
     borderColor: theme.colors.border,
     marginBottom: 12,
   },
+  heroAvatarFrame: {
+    width: 82,
+    height: 114,
+    borderRadius: theme.radius.md,
+    backgroundColor: theme.colors.bg,
+    borderWidth: 2,
+    alignItems: "center",
+    justifyContent: "center",
+    position: "relative",
+  },
+  heroLevelPill: {
+    position: "absolute",
+    bottom: -8,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+  },
+  heroLevelText: {
+    color: "#FFFFFF",
+    fontSize: 10.5,
+    fontWeight: "800",
+  },
+  heroActionsRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+    marginTop: 8,
+  },
+  editAvatarBtn: {
+    marginTop: 0,
+    backgroundColor: theme.colors.primarySoft,
+    borderColor: theme.colors.primary,
+  },
+  editAvatarBtnText: {
+    fontSize: 11.5,
+    fontWeight: "800",
+    color: theme.colors.primary,
+  },
   heroName: { fontSize: 19, fontWeight: "900", color: theme.colors.ink },
   heroSub: { fontSize: 13, color: theme.colors.inkMuted, fontWeight: "600", marginBottom: 8 },
   xpBarTrack: {
@@ -663,7 +729,6 @@ const styles = StyleSheet.create({
   },
   xpLabel: { fontSize: 12, fontWeight: "700", color: theme.colors.accent },
   changeClassBtn: {
-    marginTop: 8,
     alignSelf: "flex-start",
     backgroundColor: theme.colors.surfaceAlt,
     borderWidth: 1,
