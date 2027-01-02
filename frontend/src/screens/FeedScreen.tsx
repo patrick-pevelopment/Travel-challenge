@@ -19,6 +19,7 @@ import { flushSyncQueue } from "../offline/syncManager";
 import { useAppStore } from "../store/useAppStore";
 import { theme } from "../theme";
 import type { ChapterRecapOut, FeedEventOut } from "../types/api";
+import { useBackHandler } from "../utils/backNavigation";
 
 interface Props {
   campaignId: string;
@@ -95,6 +96,15 @@ export const FeedScreen: React.FC<Props> = ({ campaignId }) => {
     setFocusedMapEventId(event.id);
     setViewMode("map");
   };
+
+  useBackHandler(() => {
+    if (viewMode === "map") {
+      setFocusedMapEventId(null);
+      setViewMode("list");
+      return true;
+    }
+    return false;
+  }, viewMode === "map");
 
   return (
     <View style={styles.container}>

@@ -16,6 +16,7 @@ import {
 import { buildInviteLinks, createCampaign } from "../api/client";
 import { DraggableChapterList } from "./DraggableChapterList";
 import { theme } from "../theme";
+import { EdgeSwipeBackView } from "../utils/backNavigation";
 import type {
   CampaignDetailOut,
   LootTemplateOut,
@@ -518,6 +519,19 @@ export const CreateCampaignWizardModal: React.FC<Props> = ({
     onClose();
   };
 
+  const handleHardwareBack = () => {
+    if (step === 2) {
+      setStep(1);
+      return true;
+    }
+    if (step === 3) {
+      setStep(2);
+      return true;
+    }
+    handleRequestClose();
+    return true;
+  };
+
   const renderTemplateRow = (tpl: QuestTemplateOut) => {
     const checked = selectedSet.has(tpl.id);
     const owner = templateOwnerMap.get(tpl.id);
@@ -592,9 +606,13 @@ export const CreateCampaignWizardModal: React.FC<Props> = ({
       visible={visible}
       animationType="slide"
       presentationStyle="pageSheet"
-      onRequestClose={handleRequestClose}
+      onRequestClose={handleHardwareBack}
     >
-      <View style={styles.root}>
+      <EdgeSwipeBackView
+        style={styles.root}
+        enabled={step === 2 || step === 3}
+        onSwipeBack={handleHardwareBack}
+      >
         {/* Wizard Header */}
         <View style={styles.header}>
           <View style={{ flex: 1 }}>
@@ -1364,7 +1382,7 @@ export const CreateCampaignWizardModal: React.FC<Props> = ({
             </View>
           </View>
         )}
-      </View>
+      </EdgeSwipeBackView>
     </Modal>
   );
 };

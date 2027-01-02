@@ -15,6 +15,7 @@ import { ProfileWizardScreen } from "./src/screens/ProfileWizardScreen";
 import { QuestsScreen } from "./src/screens/QuestsScreen";
 import { useAppStore } from "./src/store/useAppStore";
 import { theme } from "./src/theme";
+import { EdgeSwipeBackView, useBackHandler } from "./src/utils/backNavigation";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -28,7 +29,8 @@ const queryClient = new QueryClient({
 type TabKey = "quests" | "feed" | "loot" | "admin";
 
 const CampaignShell: React.FC<{ campaignId: string }> = ({ campaignId }) => {
-  const [activeTab, setActiveTab] = useState<TabKey>("quests");
+  const [tabHistory, setTabHistory] = useState<TabKey[]>(["quests"]);
+  const activeTab = tabHistory[tabHistory.length - 1] ?? "quests";
   const setActiveCampaignId = useAppStore((s) => s.setActiveCampaignId);
   const setSettingsOpen = useAppStore((s) => s.setSettingsOpen);
 
@@ -38,6 +40,7 @@ const CampaignShell: React.FC<{ campaignId: string }> = ({ campaignId }) => {
   });
 
   useEffect(() => {
+    setTabHistory(["quests"]);
     flushSyncQueue().catch(() => {});
   }, [campaignId]);
 
@@ -46,8 +49,36 @@ const CampaignShell: React.FC<{ campaignId: string }> = ({ campaignId }) => {
     (m) => m.status === "PENDING"
   ).length;
 
+  useEffect(() => {
+    if (campaignQuery.data && !isAdmin && activeTab === "admin") {
+      setTabHistory(["quests"]);
+    }
+  }, [campaignQuery.data, isAdmin, activeTab]);
+
+  const selectTab = (nextTab: TabKey) => {
+    setTabHistory((prev) => {
+      const current = prev[prev.length - 1];
+      if (current === nextTab) return prev;
+      const next = [...prev, nextTab];
+      return next.length > 10 ? next.slice(next.length - 10) : next;
+    });
+  };
+
+  useBackHandler(() => {
+    if (tabHistory.length > 1) {
+      setTabHistory((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev));
+      return true;
+    }
+    if (activeTab !== "quests") {
+      setTabHistory(["quests"]);
+      return true;
+    }
+    setActiveCampaignId(null);
+    return true;
+  });
+
   return (
-    <View style={styles.shell}>
+    <EdgeSwipeBackView style={styles.shell}>
       {/* Top Header */}
       <View style={styles.header}>
         <Pressable onPress={() => setActiveCampaignId(null)} style={styles.backBtn}>
@@ -86,7 +117,7 @@ const CampaignShell: React.FC<{ campaignId: string }> = ({ campaignId }) => {
       <View style={styles.tabBar}>
         <Pressable
           style={[styles.tabItem, activeTab === "quests" && styles.tabItemActive]}
-          onPress={() => setActiveTab("quests")}
+          onPress={() => selectTab("quests")}
         >
           <Text style={styles.tabIcon}>🗺️</Text>
           <Text style={[styles.tabLabel, activeTab === "quests" && styles.tabLabelActive]}>
@@ -96,7 +127,7 @@ const CampaignShell: React.FC<{ campaignId: string }> = ({ campaignId }) => {
 
         <Pressable
           style={[styles.tabItem, activeTab === "feed" && styles.tabItemActive]}
-          onPress={() => setActiveTab("feed")}
+          onPress={() => selectTab("feed")}
         >
           <Text style={styles.tabIcon}>📰</Text>
           <Text style={[styles.tabLabel, activeTab === "feed" && styles.tabLabelActive]}>
@@ -106,7 +137,7 @@ const CampaignShell: React.FC<{ campaignId: string }> = ({ campaignId }) => {
 
         <Pressable
           style={[styles.tabItem, activeTab === "loot" && styles.tabItemActive]}
-          onPress={() => setActiveTab("loot")}
+          onPress={() => selectTab("loot")}
         >
           <Text style={styles.tabIcon}>🎁</Text>
           <Text style={[styles.tabLabel, activeTab === "loot" && styles.tabLabelActive]}>
@@ -117,7 +148,7 @@ const CampaignShell: React.FC<{ campaignId: string }> = ({ campaignId }) => {
         {isAdmin && (
           <Pressable
             style={[styles.tabItem, activeTab === "admin" && styles.tabItemActive]}
-            onPress={() => setActiveTab("admin")}
+            onPress={() => selectTab("admin")}
           >
             <Text style={styles.tabIcon}>{pendingCount > 0 ? "🔔" : "⚙️"}</Text>
             <Text style={[styles.tabLabel, activeTab === "admin" && styles.tabLabelActive]}>
@@ -126,7 +157,7 @@ const CampaignShell: React.FC<{ campaignId: string }> = ({ campaignId }) => {
           </Pressable>
         )}
       </View>
-    </View>
+    </EdgeSwipeBackView>
   );
 };
 

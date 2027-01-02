@@ -14,6 +14,7 @@ import {
 import type { WebView as WebViewType, WebViewMessageEvent } from "react-native-webview";
 import { theme } from "../theme";
 import type { FeedEventOut } from "../types/api";
+import { useBackHandler } from "../utils/backNavigation";
 import { formatCoordinates } from "../utils/exifGps";
 import { PolaroidCard } from "./PolaroidCard";
 
@@ -399,6 +400,14 @@ export const QuestMapView: React.FC<Props> = ({
     onClearFocus?.();
     webViewRef.current?.injectJavaScript(`window.clearSelection && window.clearSelection(); true;`);
   };
+
+  useBackHandler(() => {
+    if (selectedEventId) {
+      handleCloseSheet();
+      return true;
+    }
+    return false;
+  }, Boolean(selectedEventId));
 
   if (geoEvents.length === 0) {
     return (

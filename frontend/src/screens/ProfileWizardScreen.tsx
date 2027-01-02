@@ -22,6 +22,7 @@ import { CharacterAvatar } from "../components/CharacterAvatar";
 import { useAppStore } from "../store/useAppStore";
 import { theme } from "../theme";
 import { AvatarConfig, mergeAvatarConfig } from "../types/avatar";
+import { EdgeSwipeBackView, useBackHandler } from "../utils/backNavigation";
 
 const MAX_PERSONAL_LOOTS = 3;
 
@@ -141,6 +142,14 @@ export const ProfileWizardScreen: React.FC = () => {
     }
   };
 
+  useBackHandler(() => {
+    if (step > 0) {
+      setStep((s) => s - 1);
+      return true;
+    }
+    return false;
+  }, step > 0);
+
   const handleFinish = async () => {
     if (saving) return;
     const cleanedName = nickname.trim();
@@ -175,10 +184,11 @@ export const ProfileWizardScreen: React.FC = () => {
   };
 
   return (
-    <KeyboardAvoidingView
-      style={styles.root}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-    >
+    <EdgeSwipeBackView style={{ flex: 1 }} enabled={step > 0}>
+      <KeyboardAvoidingView
+        style={styles.root}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+      >
       {/* Top Progress Header */}
       <View style={styles.header}>
         <View style={styles.headerTopRow}>
@@ -532,7 +542,8 @@ export const ProfileWizardScreen: React.FC = () => {
           </Pressable>
         )}
       </View>
-    </KeyboardAvoidingView>
+      </KeyboardAvoidingView>
+    </EdgeSwipeBackView>
   );
 };
 

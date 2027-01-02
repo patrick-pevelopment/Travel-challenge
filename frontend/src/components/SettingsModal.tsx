@@ -319,7 +319,15 @@ export const SettingsModal: React.FC = () => {
       visible={settingsOpen}
       animationType="slide"
       transparent
-      onRequestClose={() => setSettingsOpen(false)}
+      onRequestClose={() => {
+        if (lootPickerOpen) {
+          setLootPickerOpen(false);
+        } else if (avatarBuilderOpen) {
+          setAvatarBuilderOpen(false);
+        } else {
+          setSettingsOpen(false);
+        }
+      }}
     >
       <View style={styles.backdrop}>
         <View style={styles.sheet}>

@@ -260,7 +260,12 @@ export const CampaignHubScreen: React.FC = () => {
       />
 
       {/* Join Campaign Modal */}
-      <Modal visible={joinOpen} animationType="slide" transparent>
+      <Modal
+        visible={joinOpen}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setJoinOpen(false)}
+      >
         <View style={styles.modalBackdrop}>
           <ScrollView contentContainerStyle={styles.modalSheet}>
             <Text style={styles.modalTitle}>Kampagne beitreten</Text>
