@@ -17,11 +17,13 @@ import type { UserOut } from "../types/api";
 import {
   AvatarConfig,
   BAG_STYLE_OPTIONS,
+  BODY_TYPE_OPTIONS,
   CLOTHING_COLOR_OPTIONS,
   ColorOption,
   createRandomAvatarConfig,
   DEFAULT_AVATAR_CONFIG,
   EYE_COLOR_OPTIONS,
+  GENDER_OPTIONS,
   HAIR_COLOR_OPTIONS,
   HAIR_STYLE_OPTIONS,
   HEAD_SHAPE_OPTIONS,
@@ -38,6 +40,7 @@ import {
 import { CharacterAvatar } from "./CharacterAvatar";
 
 type CategoryId =
+  | "body"
   | "head"
   | "eyes"
   | "hair"
@@ -56,6 +59,7 @@ interface CategoryDef {
 }
 
 const CATEGORIES: CategoryDef[] = [
+  { id: "body", icon: "🧍", label: "Figur & Stil", previewMode: "full" },
   { id: "head", icon: "🙂", label: "Kopf", previewMode: "portrait" },
   { id: "eyes", icon: "👁️", label: "Augenfarbe", previewMode: "portrait" },
   { id: "hair", icon: "💇", label: "Haare", previewMode: "portrait" },
@@ -86,13 +90,13 @@ export const AvatarBuilderModal: React.FC<Props> = ({
   const setUser = useAppStore((s) => s.setUser);
 
   const [draft, setDraft] = useState<AvatarConfig>(() => mergeAvatarConfig(initialConfig));
-  const [activeCategory, setActiveCategory] = useState<CategoryId>("head");
+  const [activeCategory, setActiveCategory] = useState<CategoryId>("body");
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (visible) {
       setDraft(mergeAvatarConfig(initialConfig));
-      setActiveCategory("head");
+      setActiveCategory("body");
     }
   }, [visible, initialConfig]);
 
@@ -198,6 +202,13 @@ export const AvatarBuilderModal: React.FC<Props> = ({
 
   const renderCategoryContent = () => {
     switch (activeCategory) {
+      case "body":
+        return (
+          <>
+            {renderStyleGrid("gender", GENDER_OPTIONS, "full", "Ausdruck / Stil (neutral)")}
+            {renderStyleGrid("body_type", BODY_TYPE_OPTIONS, "full", "Körpertyp")}
+          </>
+        );
       case "head":
         return (
           <>

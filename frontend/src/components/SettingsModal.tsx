@@ -318,8 +318,8 @@ export const SettingsModal: React.FC = () => {
                       {user.avatar_config ? "Eigener Reise-Charakter" : "Charakter erstellen"}
                     </Text>
                     <Text style={styles.hint}>
-                      Passe Kopf, Augenfarbe, Haare, Kopfbedeckung, Sonnenbrille, Oberteil, Hose,
-                      Schuhe und Rucksack/Tasche frei an.
+                      Passe Figur & Stil, Körpertyp, Kopf, Augenfarbe, Haare, Kopfbedeckung,
+                      Sonnenbrille, Oberteil, Hose, Schuhe und Rucksack/Tasche frei an.
                     </Text>
                     <Pressable
                       style={styles.primaryBtn}

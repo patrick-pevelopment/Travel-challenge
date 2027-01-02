@@ -1,3 +1,5 @@
+export type GenderExpression = "neutral" | "feminine" | "masculine";
+export type BodyType = "slim" | "average" | "athletic" | "muscular" | "curvy";
 export type HeadShape = "oval" | "round" | "square" | "heart";
 export type HairStyle =
   | "none"
@@ -29,6 +31,8 @@ export type BagStyle =
   | "camera_bag";
 
 export interface AvatarConfig {
+  gender: GenderExpression;
+  body_type: BodyType;
   head_shape: HeadShape;
   skin_tone: string;
   eye_color: string;
@@ -49,6 +53,8 @@ export interface AvatarConfig {
 }
 
 export const DEFAULT_AVATAR_CONFIG: AvatarConfig = {
+  gender: "neutral",
+  body_type: "average",
   head_shape: "oval",
   skin_tone: "#F2C6A0",
   eye_color: "#3B82F6",
@@ -77,6 +83,20 @@ export interface ColorOption {
   hex: string;
   label: string;
 }
+
+export const GENDER_OPTIONS: StyleOption<GenderExpression>[] = [
+  { id: "neutral", label: "Neutral" },
+  { id: "feminine", label: "Feminin" },
+  { id: "masculine", label: "Maskulin" },
+];
+
+export const BODY_TYPE_OPTIONS: StyleOption<BodyType>[] = [
+  { id: "slim", label: "Schlank" },
+  { id: "average", label: "Standard" },
+  { id: "athletic", label: "Athletisch" },
+  { id: "muscular", label: "Muskulös" },
+  { id: "curvy", label: "Korpulenter" },
+];
 
 export const HEAD_SHAPE_OPTIONS: StyleOption<HeadShape>[] = [
   { id: "oval", label: "Oval" },
@@ -217,6 +237,8 @@ function pickRandom<T>(arr: readonly T[]): T {
 
 export function createRandomAvatarConfig(): AvatarConfig {
   return {
+    gender: pickRandom(GENDER_OPTIONS).id,
+    body_type: pickRandom(BODY_TYPE_OPTIONS).id,
     head_shape: pickRandom(HEAD_SHAPE_OPTIONS).id,
     skin_tone: pickRandom(SKIN_TONE_OPTIONS).hex,
     eye_color: pickRandom(EYE_COLOR_OPTIONS).hex,

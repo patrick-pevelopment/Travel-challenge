@@ -1354,8 +1354,10 @@ async def test_character_avatar_customization_and_propagation(client):
     )
     assert bad_resp.status_code == 422
 
-    # 3. Save a complete custom character configuration covering all 9 categories
+    # 3. Save a complete custom character configuration covering gender, body type & all 9 categories
     custom_avatar = {
+        "gender": "feminine",
+        "body_type": "athletic",
         "head_shape": "heart",
         "skin_tone": "#E0AC80",
         "eye_color": "#16A34A",

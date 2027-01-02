@@ -10,6 +10,8 @@ from pydantic import BaseModel, ConfigDict, Field
 # ---------- Character Avatar ----------
 
 class AvatarConfig(BaseModel):
+    gender: Literal["neutral", "feminine", "masculine"] = "neutral"
+    body_type: Literal["slim", "average", "athletic", "muscular", "curvy"] = "average"
     head_shape: Literal["oval", "round", "square", "heart"] = "oval"
     skin_tone: str = Field(default="#F2C6A0", pattern=r"^#[0-9A-Fa-f]{6}$")
     eye_color: str = Field(default="#3B82F6", pattern=r"^#[0-9A-Fa-f]{6}$")
