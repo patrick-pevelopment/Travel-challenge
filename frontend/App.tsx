@@ -1,9 +1,9 @@
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { StatusBar } from "expo-status-bar";
 import React, { useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
-import { fetchCampaignDetail, fetchMe } from "./src/api/client";
+import { extractInviteCodeFromUrl, fetchCampaignDetail, fetchMe } from "./src/api/client";
 import { SettingsModal } from "./src/components/SettingsModal";
 import { flushSyncQueue } from "./src/offline/syncManager";
 import { AdminScreen } from "./src/screens/AdminScreen";
@@ -97,9 +97,9 @@ const CampaignShell: React.FC<{ campaignId: string }> = ({ campaignId }) => {
           style={[styles.tabItem, activeTab === "feed" && styles.tabItemActive]}
           onPress={() => setActiveTab("feed")}
         >
-          <Text style={styles.tabIcon}>📸</Text>
+          <Text style={styles.tabIcon}>📰</Text>
           <Text style={[styles.tabLabel, activeTab === "feed" && styles.tabLabelActive]}>
-            Polaroids
+            Reise-Feed
           </Text>
         </Pressable>
 
@@ -130,8 +130,34 @@ const CampaignShell: React.FC<{ campaignId: string }> = ({ campaignId }) => {
 };
 
 const RootRouter: React.FC = () => {
-  const { token, user, activeCampaignId, hydrated, hydrate, setUser, logout } = useAppStore();
+  const {
+    token,
+    user,
+    activeCampaignId,
+    hydrated,
+    hydrate,
+    setUser,
+    setActiveCampaignId,
+    setPendingInviteCode,
+    logout,
+  } = useAppStore();
   const [checkingAuth, setCheckingAuth] = useState(true);
+
+  useEffect(() => {
+    const handleIncomingUrl = (url: string | null) => {
+      const code = extractInviteCodeFromUrl(url);
+      if (code) {
+        setPendingInviteCode(code);
+        setActiveCampaignId(null);
+      }
+    };
+
+    Linking.getInitialURL().then(handleIncomingUrl).catch(() => {});
+    const sub = Linking.addEventListener("url", ({ url }) => handleIncomingUrl(url));
+    return () => {
+      sub.remove();
+    };
+  }, [setActiveCampaignId, setPendingInviteCode]);
 
   useEffect(() => {
     (async () => {

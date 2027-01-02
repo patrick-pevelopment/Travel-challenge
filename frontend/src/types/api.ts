@@ -1,8 +1,39 @@
+export type LootScope = "general" | "country" | "city" | "place";
+
+export interface LootTemplateOut {
+  id: string;
+  package_id?: string | null;
+  title: string;
+  description?: string | null;
+  icon?: string | null;
+  category: string;
+  xp_cost: number;
+  scope: LootScope;
+  location_ref?: string | null;
+}
+
+export interface LootPackageOut {
+  id: string;
+  name: string;
+  description?: string | null;
+  scope: LootScope;
+  location_ref?: string | null;
+  icon?: string | null;
+  loot_count: number;
+  already_imported_count: number;
+  templates?: LootTemplateOut[];
+}
+
 export interface UserOut {
   id: string;
   email: string;
   display_name: string;
   avatar_url?: string | null;
+  default_class_id?: string | null;
+  default_class_name?: string | null;
+  default_class_icon?: string | null;
+  personal_loot_template_id?: string | null;
+  personal_loot?: LootTemplateOut | null;
   created_at: string;
 }
 
@@ -46,20 +77,26 @@ export interface CampaignMemberOut {
   class_icon?: string | null;
   character_name?: string | null;
   total_xp: number;
+  xp_spent?: number;
   current_level: number;
   level_title: string;
   gear_badge: string;
   frame_color: string;
   next_level_xp?: number | null;
+  completed_quest_count: number;
+  can_change_class_free: boolean;
+  class_change_xp_cost: number;
   joined_at: string;
 }
 
 export interface CampaignSummaryOut {
   id: string;
   title: string;
+  location?: string | null;
   description?: string | null;
   invite_code: string;
-  status: "ACTIVE" | "COMPLETED";
+  status: "PLANNED" | "ACTIVE" | "COMPLETED";
+  started_at?: string | null;
   my_role: "ADMIN" | "PLAYER";
   my_status: "PENDING" | "ACTIVE" | "REJECTED";
   member_count: number;
@@ -67,16 +104,81 @@ export interface CampaignSummaryOut {
   created_at: string;
 }
 
+export type ChapterStatus = "LOCKED" | "ACTIVE" | "COMPLETED";
+
+export interface ChapterOut {
+  id: string;
+  campaign_id: string;
+  title: string;
+  location_ref?: string | null;
+  description?: string | null;
+  order_index: number;
+  status: ChapterStatus;
+  started_at?: string | null;
+  completed_at?: string | null;
+  quest_count: number;
+  completed_quest_count: number;
+  my_completed_quest_count: number;
+}
+
+export interface ChapterLeaderboardEntryOut {
+  rank: number;
+  user_id: string;
+  character_name: string;
+  class_id?: string | null;
+  class_name?: string | null;
+  class_icon?: string | null;
+  current_level: number;
+  frame_color: string;
+  chapter_xp: number;
+  completed_quests: number;
+  first_claims: number;
+  total_campaign_xp: number;
+}
+
+export interface ChapterRecapOut {
+  chapter: ChapterOut;
+  total_quests: number;
+  unique_quests_completed: number;
+  total_completions: number;
+  total_xp_earned: number;
+  polaroid_count: number;
+  leaderboard: ChapterLeaderboardEntryOut[];
+  next_chapter?: ChapterOut | null;
+}
+
 export interface CampaignDetailOut {
   id: string;
   title: string;
+  location?: string | null;
   description?: string | null;
   invite_code: string;
-  status: "ACTIVE" | "COMPLETED";
+  status: "PLANNED" | "ACTIVE" | "COMPLETED";
+  started_at?: string | null;
   created_by: string;
   created_at: string;
   my_membership: CampaignMemberOut;
   members: CampaignMemberOut[];
+  chapters?: ChapterOut[];
+}
+
+export type StepGoalMode = "daily" | "campaign_total";
+export type StepSource = "health_connect" | "apple_health" | "pedometer" | "manual";
+
+export interface QuestTemplateOut {
+  id: string;
+  package_id: string;
+  title: string;
+  description?: string | null;
+  scope: "general" | "country" | "city";
+  location_ref?: string | null;
+  base_xp: number;
+  max_claims?: number | null;
+  is_coop: boolean;
+  target_count?: number;
+  progress_unit?: string | null;
+  step_goal_mode?: StepGoalMode | null;
+  types: QuestTypeOut[];
 }
 
 export interface QuestPackageOut {
@@ -88,6 +190,7 @@ export interface QuestPackageOut {
   icon?: string | null;
   quest_count: number;
   already_imported_count: number;
+  templates?: QuestTemplateOut[];
 }
 
 export interface QuestClaimInfo {
@@ -99,6 +202,11 @@ export interface QuestClaimInfo {
 export interface QuestOut {
   id: string;
   campaign_id: string;
+  chapter_id?: string | null;
+  chapter_title?: string | null;
+  chapter_status?: ChapterStatus | null;
+  chapter_order_index?: number | null;
+  is_disabled_by_chapter?: boolean;
   template_key?: string | null;
   title: string;
   description?: string | null;
@@ -107,6 +215,10 @@ export interface QuestOut {
   base_xp: number;
   max_claims?: number | null;
   is_coop: boolean;
+  target_count: number;
+  progress_unit?: string | null;
+  step_goal_mode?: StepGoalMode | null;
+  my_progress: number;
   lat?: number | null;
   lng?: number | null;
   radius_m: number;
@@ -140,7 +252,14 @@ export interface FeedEventOut {
   quest_id?: string | null;
   quest_title?: string | null;
   quest_types: QuestTypeOut[];
-  event_type: "quest_completed" | "level_up" | "loot_redeemed" | "member_joined";
+  chapter_id?: string | null;
+  chapter_title?: string | null;
+  event_type:
+    | "quest_completed"
+    | "level_up"
+    | "loot_redeemed"
+    | "member_joined"
+    | "chapter_completed";
   xp_awarded: number;
   applied_perk_type?: string | null;
   applied_perk_multiplier?: number | null;
@@ -157,9 +276,13 @@ export interface FeedEventOut {
 export interface LootPoolItemOut {
   id: string;
   campaign_id: string;
+  template_key?: string | null;
   title: string;
   description?: string | null;
   icon?: string | null;
+  xp_cost: number;
+  scope: LootScope;
+  location_ref?: string | null;
 }
 
 export interface InventoryItemOut {
@@ -167,12 +290,87 @@ export interface InventoryItemOut {
   campaign_id: string;
   user_id: string;
   loot_id?: string | null;
+  template_key_snapshot?: string | null;
+  source_type?: string;
+  xp_cost_snapshot?: number;
   loot_title_snapshot: string;
   loot_description_snapshot?: string | null;
   loot_icon_snapshot?: string | null;
   is_redeemed: boolean;
   earned_at: string;
   redeemed_at?: string | null;
+}
+
+export interface AvailableLootOut {
+  key: string;
+  source: "campaign_pool" | "personal_profile";
+  loot_pool_id?: string | null;
+  template_key?: string | null;
+  title: string;
+  description?: string | null;
+  icon?: string | null;
+  xp_cost: number;
+  scope?: LootScope;
+  location_ref?: string | null;
+  can_afford: boolean;
+  missing_xp: number;
+  acquired_count: number;
+  redeemed_count: number;
+}
+
+export interface LootOverviewOut {
+  available_xp: number;
+  total_xp_spent: number;
+  available_loots: AvailableLootOut[];
+  inventory: InventoryItemOut[];
+}
+
+export interface LootPurchaseResponse {
+  item: InventoryItemOut;
+  new_total_xp: number;
+  new_xp_spent: number;
+  new_level: number;
+}
+
+export interface QuestProgressOut {
+  quest_id: string;
+  current_count: number;
+  target_count: number;
+  progress_unit?: string | null;
+  step_goal_mode?: StepGoalMode | null;
+  is_ready_to_complete: boolean;
+}
+
+export interface StepDayEntryIn {
+  step_date: string;
+  steps: number;
+  source: StepSource;
+}
+
+export interface StepDayLogOut {
+  step_date: string;
+  steps: number;
+  source: StepSource;
+  synced_at: string;
+}
+
+export interface StepSummaryOut {
+  campaign_id: string;
+  campaign_started_at?: string | null;
+  today_date: string;
+  today_steps: number;
+  best_day_steps: number;
+  total_steps: number;
+  last_synced_at?: string | null;
+  last_source?: StepSource | null;
+  daily_logs: StepDayLogOut[];
+  step_quests_total: number;
+  step_quests_ready_count: number;
+}
+
+export interface StepSyncResponse {
+  summary: StepSummaryOut;
+  updated_quests: QuestProgressOut[];
 }
 
 export interface QuestCompleteResponse {

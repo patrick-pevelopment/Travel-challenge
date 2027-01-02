@@ -13,13 +13,17 @@ class LevelTier:
     frame_color: str
 
 
+DEFAULT_PLAYER_CLASS_ID = "map_ranger"
+CLASS_CHANGE_XP_COST = 200
+
+
 # Ausgewogene Level-Kurve für eine 2-3 wöchige Reise (ca. 2.500–6.000 XP gesamt)
 LEVEL_TIERS: list[LevelTier] = [
     LevelTier(1, 0, "Rucksack-Neuling", "backpack", "#94A3B8"),
     LevelTier(2, 350, "Pfadfinder", "compass", "#38BDF8"),
-    LevelTier(3, 800, "Gassen-Entdecker", "lantern", "#34D399"),
+    LevelTier(3, 800, "Gassen-Entdecker", "map", "#34D399"),
     LevelTier(4, 1350, "Kultur-Chronist", "scroll", "#A78BFA"),
-    LevelTier(5, 2000, "Weltenbummler", "torii", "#FBBF24"),
+    LevelTier(5, 2000, "Weltenbummler", "globe", "#FBBF24"),
     LevelTier(6, 2800, "Abenteuer-Veteran", "shield", "#FB923C"),
     LevelTier(7, 3700, "Expeditions-Meister", "laurel", "#F472B6"),
     LevelTier(8, 4700, "Legende der Reise", "crown", "#F59E0B"),

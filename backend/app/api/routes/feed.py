@@ -87,6 +87,8 @@ async def serialize_feed_events(
                 quest_id=ev.quest_id,
                 quest_title=ev.quest.title if ev.quest else None,
                 quest_types=quest_types,
+                chapter_id=ev.chapter_id,
+                chapter_title=ev.chapter.title if ev.chapter else None,
                 event_type=ev.event_type,  # type: ignore[arg-type]
                 xp_awarded=ev.xp_awarded,
                 applied_perk_type=ev.applied_perk_type,
@@ -119,6 +121,7 @@ async def list_feed(
         .options(
             selectinload(FeedEvent.user),
             selectinload(FeedEvent.reactions),
+            selectinload(FeedEvent.chapter),
             selectinload(FeedEvent.quest)
             .selectinload(Quest.assigned_types)
             .selectinload(QuestAssignedType.quest_type),

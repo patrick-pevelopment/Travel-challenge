@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -13,18 +13,21 @@ import {
   View,
 } from "react-native";
 import {
-  createCampaign,
   fetchAllPackages,
+  fetchLootCatalog,
   fetchMyCampaigns,
   fetchPlayerClasses,
   joinCampaign,
 } from "../api/client";
+import { CreateCampaignWizardModal } from "../components/CreateCampaignWizardModal";
 import { useAppStore } from "../store/useAppStore";
 import { theme } from "../theme";
 
 export const CampaignHubScreen: React.FC = () => {
   const user = useAppStore((s) => s.user);
   const setActiveCampaignId = useAppStore((s) => s.setActiveCampaignId);
+  const pendingInviteCode = useAppStore((s) => s.pendingInviteCode);
+  const setPendingInviteCode = useAppStore((s) => s.setPendingInviteCode);
   const setSettingsOpen = useAppStore((s) => s.setSettingsOpen);
   const logout = useAppStore((s) => s.logout);
   const queryClient = useQueryClient();
@@ -32,15 +35,8 @@ export const CampaignHubScreen: React.FC = () => {
   const [createOpen, setCreateOpen] = useState(false);
   const [joinOpen, setJoinOpen] = useState(false);
 
-  const [title, setTitle] = useState("Japan 2026");
   const [charName, setCharName] = useState(user?.display_name || "");
-  const [selectedClass, setSelectedClass] = useState("foodie_alchemist");
-  const [selectedPackages, setSelectedPackages] = useState<string[]>([
-    "general",
-    "japan",
-    "tokyo",
-    "kyoto",
-  ]);
+  const [selectedClass, setSelectedClass] = useState(user?.default_class_id || "map_ranger");
   const [inviteCode, setInviteCode] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -59,34 +55,29 @@ export const CampaignHubScreen: React.FC = () => {
     queryFn: fetchAllPackages,
   });
 
-  const togglePackage = (id: string) => {
-    setSelectedPackages((prev) =>
-      prev.includes(id) ? prev.filter((p) => p !== id) : [...prev, id]
-    );
+  const lootCatalogQuery = useQuery({
+    queryKey: ["rpg-loot-catalog"],
+    queryFn: fetchLootCatalog,
+  });
+
+  const resolveDefaultClassId = () =>
+    user?.default_class_id || classesQuery.data?.[0]?.id || "map_ranger";
+
+  const openJoinModal = () => {
+    setCharName(user?.display_name || "");
+    setSelectedClass(resolveDefaultClassId());
+    setJoinOpen(true);
   };
 
-  const handleCreate = async () => {
-    if (!title.trim()) {
-      Alert.alert("Hinweis", "Bitte gib deiner Reise-Kampagne einen Titel.");
-      return;
+  useEffect(() => {
+    if (pendingInviteCode) {
+      setInviteCode(pendingInviteCode);
+      setCharName(user?.display_name || "");
+      setSelectedClass(user?.default_class_id || classesQuery.data?.[0]?.id || "map_ranger");
+      setJoinOpen(true);
+      setPendingInviteCode(null);
     }
-    setSubmitting(true);
-    try {
-      const created = await createCampaign({
-        title: title.trim(),
-        class_id: selectedClass,
-        import_package_ids: selectedPackages,
-        seed_default_loot: true,
-      });
-      await queryClient.invalidateQueries({ queryKey: ["campaigns"] });
-      setCreateOpen(false);
-      setActiveCampaignId(created.id);
-    } catch (err: any) {
-      Alert.alert("Fehler", err?.response?.data?.detail || "Kampagne konnte nicht erstellt werden.");
-    } finally {
-      setSubmitting(false);
-    }
-  };
+  }, [pendingInviteCode, setPendingInviteCode, user?.default_class_id, user?.display_name, classesQuery.data]);
 
   const handleJoin = async () => {
     if (inviteCode.trim().length !== 6) {
@@ -143,7 +134,7 @@ export const CampaignHubScreen: React.FC = () => {
         <Pressable style={styles.primaryBtn} onPress={() => setCreateOpen(true)}>
           <Text style={styles.primaryBtnText}>＋ Neue Reise</Text>
         </Pressable>
-        <Pressable style={styles.secondaryBtn} onPress={() => setJoinOpen(true)}>
+        <Pressable style={styles.secondaryBtn} onPress={openJoinModal}>
           <Text style={styles.secondaryBtnText}>Code eingeben</Text>
         </Pressable>
       </View>
@@ -164,7 +155,7 @@ export const CampaignHubScreen: React.FC = () => {
             <Text style={styles.emptyIcon}>🗺️</Text>
             <Text style={styles.emptyTitle}>Noch keine Kampagne</Text>
             <Text style={styles.emptyDesc}>
-              Starte deine Japan-Reise als Admin oder tritt mit einem 6-stelligen Code bei.
+              Starte deine nächste Reise als Admin oder tritt mit einem 6-stelligen Code bei.
             </Text>
           </View>
         ) : (
@@ -185,23 +176,44 @@ export const CampaignHubScreen: React.FC = () => {
             >
               <View style={styles.campaignTop}>
                 <Text style={styles.campaignTitle}>{c.title}</Text>
-                <View
-                  style={[
-                    styles.statusPill,
-                    c.my_status === "PENDING" && styles.pendingPill,
-                  ]}
-                >
-                  <Text style={styles.statusPillText}>
-                    {c.my_status === "PENDING"
-                      ? "Wartend"
-                      : c.my_role === "ADMIN"
-                        ? "Admin"
-                        : "Spieler"}
-                  </Text>
+                <View style={styles.pillRow}>
+                  <View
+                    style={[
+                      styles.statusPill,
+                      c.status === "PLANNED"
+                        ? styles.plannedPill
+                        : c.status === "COMPLETED"
+                          ? styles.completedPill
+                          : styles.activePill,
+                    ]}
+                  >
+                    <Text style={styles.statusPillText}>
+                      {c.status === "PLANNED"
+                        ? "In Planung"
+                        : c.status === "COMPLETED"
+                          ? "Beendet"
+                          : "Läuft"}
+                    </Text>
+                  </View>
+                  <View
+                    style={[
+                      styles.statusPill,
+                      c.my_status === "PENDING" && styles.pendingPill,
+                    ]}
+                  >
+                    <Text style={styles.statusPillText}>
+                      {c.my_status === "PENDING"
+                        ? "Wartend"
+                        : c.my_role === "ADMIN"
+                          ? "Admin"
+                          : "Spieler"}
+                    </Text>
+                  </View>
                 </View>
               </View>
               <Text style={styles.campaignMeta}>
-                Code: {c.invite_code} · {c.member_count} Spieler
+                {c.location ? `📍 ${c.location} · ` : ""}Code: {c.invite_code} · {c.member_count}{" "}
+                Spieler
                 {c.my_role === "ADMIN" && c.pending_count > 0
                   ? ` · ${c.pending_count} offen`
                   : ""}
@@ -211,71 +223,24 @@ export const CampaignHubScreen: React.FC = () => {
         )}
       </ScrollView>
 
-      {/* Create Campaign Modal */}
-      <Modal visible={createOpen} animationType="slide" transparent>
-        <View style={styles.modalBackdrop}>
-          <ScrollView contentContainerStyle={styles.modalSheet}>
-            <Text style={styles.modalTitle}>Neue Reise-Kampagne</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="Reisetitel (z. B. Japan 2026)"
-              value={title}
-              onChangeText={setTitle}
-            />
-
-            <Text style={styles.sectionLabel}>Wähle deine Starter-Klasse</Text>
-            {(classesQuery.data || []).map((cls) => (
-              <Pressable
-                key={cls.id}
-                onPress={() => setSelectedClass(cls.id)}
-                style={[
-                  styles.optionRow,
-                  selectedClass === cls.id && styles.optionRowActive,
-                ]}
-              >
-                <Text style={styles.optionIcon}>{cls.icon}</Text>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.optionTitle}>{cls.name}</Text>
-                  <Text style={styles.optionDesc}>
-                    {cls.perks
-                      .map((p) => `+${Math.round((p.xp_multiplier - 1) * 100)}% ${p.quest_type_name}`)
-                      .join(" · ")}
-                  </Text>
-                </View>
-              </Pressable>
-            ))}
-
-            <Text style={styles.sectionLabel}>Quest-Pakete direkt importieren</Text>
-            <View style={styles.chipsWrap}>
-              {(packagesQuery.data || []).map((pkg) => {
-                const active = selectedPackages.includes(pkg.id);
-                return (
-                  <Pressable
-                    key={pkg.id}
-                    onPress={() => togglePackage(pkg.id)}
-                    style={[styles.pkgChip, active && styles.pkgChipActive]}
-                  >
-                    <Text style={[styles.pkgChipText, active && styles.pkgChipTextActive]}>
-                      {pkg.location_ref || pkg.name} ({pkg.quest_count})
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-
-            <View style={styles.modalActions}>
-              <Pressable style={styles.secondaryBtn} onPress={() => setCreateOpen(false)}>
-                <Text style={styles.secondaryBtnText}>Abbrechen</Text>
-              </Pressable>
-              <Pressable style={styles.primaryBtn} onPress={handleCreate} disabled={submitting}>
-                <Text style={styles.primaryBtnText}>
-                  {submitting ? "Erstelle..." : "Kampagne starten"}
-                </Text>
-              </Pressable>
-            </View>
-          </ScrollView>
-        </View>
-      </Modal>
+      {/* Create Campaign Wizard */}
+      <CreateCampaignWizardModal
+        visible={createOpen}
+        packages={packagesQuery.data || []}
+        packagesLoading={packagesQuery.isLoading}
+        lootCatalog={lootCatalogQuery.data || []}
+        lootCatalogLoading={lootCatalogQuery.isLoading}
+        classes={classesQuery.data || []}
+        defaultClassId={user?.default_class_id}
+        onClose={() => setCreateOpen(false)}
+        onCampaignCreated={() => {
+          queryClient.invalidateQueries({ queryKey: ["campaigns"] });
+        }}
+        onFinished={(created) => {
+          setCreateOpen(false);
+          setActiveCampaignId(created.id);
+        }}
+      />
 
       {/* Join Campaign Modal */}
       <Modal visible={joinOpen} animationType="slide" transparent>
@@ -284,7 +249,7 @@ export const CampaignHubScreen: React.FC = () => {
             <Text style={styles.modalTitle}>Kampagne beitreten</Text>
             <TextInput
               style={styles.input}
-              placeholder="6-stelliger Einladungscode (z. B. JP26AB)"
+              placeholder="6-stelliger Einladungscode (z. B. TR26AB)"
               value={inviteCode}
               onChangeText={(t) => setInviteCode(t.toUpperCase())}
               maxLength={6}
@@ -297,7 +262,9 @@ export const CampaignHubScreen: React.FC = () => {
               onChangeText={setCharName}
             />
 
-            <Text style={styles.sectionLabel}>Deine Starter-Klasse</Text>
+            <Text style={styles.sectionLabel}>
+              Klasse für diese Reise (Standard: Profil-Klasse)
+            </Text>
             {(classesQuery.data || []).map((cls) => (
               <Pressable
                 key={cls.id}
@@ -309,7 +276,14 @@ export const CampaignHubScreen: React.FC = () => {
               >
                 <Text style={styles.optionIcon}>{cls.icon}</Text>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.optionTitle}>{cls.name}</Text>
+                  <View style={styles.optionTitleRow}>
+                    <Text style={styles.optionTitle}>{cls.name}</Text>
+                    {user?.default_class_id === cls.id && (
+                      <View style={styles.profileTag}>
+                        <Text style={styles.profileTagText}>Profil-Standard</Text>
+                      </View>
+                    )}
+                  </View>
                   <Text style={styles.optionDesc}>
                     {cls.perks
                       .map((p) => `+${Math.round((p.xp_multiplier - 1) * 100)}% ${p.quest_type_name}`)
@@ -419,13 +393,17 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginBottom: 6,
   },
-  campaignTitle: { fontSize: 17, fontWeight: "800", color: theme.colors.ink },
+  campaignTitle: { fontSize: 17, fontWeight: "800", color: theme.colors.ink, flex: 1 },
+  pillRow: { flexDirection: "row", gap: 6, alignItems: "center" },
   statusPill: {
     backgroundColor: theme.colors.accentSoft,
     paddingHorizontal: 10,
     paddingVertical: 3,
     borderRadius: theme.radius.pill,
   },
+  plannedPill: { backgroundColor: theme.colors.goldSoft },
+  activePill: { backgroundColor: theme.colors.accentSoft },
+  completedPill: { backgroundColor: theme.colors.surfaceAlt },
   pendingPill: { backgroundColor: theme.colors.goldSoft },
   statusPillText: { fontSize: 12, fontWeight: "700", color: theme.colors.ink },
   campaignMeta: { fontSize: 13, color: theme.colors.inkMuted, fontWeight: "600" },
@@ -474,7 +452,15 @@ const styles = StyleSheet.create({
     backgroundColor: theme.colors.primarySoft,
   },
   optionIcon: { fontSize: 24 },
+  optionTitleRow: { flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" },
   optionTitle: { fontSize: 14, fontWeight: "800", color: theme.colors.ink },
+  profileTag: {
+    backgroundColor: theme.colors.accentSoft,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: theme.radius.pill,
+  },
+  profileTagText: { fontSize: 10, fontWeight: "800", color: theme.colors.accent },
   optionDesc: { fontSize: 12, color: theme.colors.inkMuted },
   chipsWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   pkgChip: {

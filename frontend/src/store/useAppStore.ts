@@ -28,6 +28,7 @@ interface AppState {
   token: string | null;
   user: UserOut | null;
   activeCampaignId: string | null;
+  pendingInviteCode: string | null;
   pendingSyncCount: number;
   developerMode: boolean;
   settingsOpen: boolean;
@@ -35,6 +36,7 @@ interface AppState {
   setSession: (token: string, user: UserOut) => Promise<void>;
   setUser: (user: UserOut) => void;
   setActiveCampaignId: (id: string | null) => void;
+  setPendingInviteCode: (code: string | null) => void;
   setPendingSyncCount: (count: number) => void;
   setDeveloperMode: (enabled: boolean) => Promise<void>;
   setSettingsOpen: (open: boolean) => void;
@@ -46,6 +48,7 @@ export const useAppStore = create<AppState>((set) => ({
   token: null,
   user: null,
   activeCampaignId: null,
+  pendingInviteCode: null,
   pendingSyncCount: 0,
   developerMode: false,
   settingsOpen: false,
@@ -60,6 +63,8 @@ export const useAppStore = create<AppState>((set) => ({
   setUser: (user) => set({ user }),
 
   setActiveCampaignId: (id) => set({ activeCampaignId: id }),
+
+  setPendingInviteCode: (code) => set({ pendingInviteCode: code }),
 
   setPendingSyncCount: (count) => set({ pendingSyncCount: count }),
 

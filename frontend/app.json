@@ -2,6 +2,7 @@
   "expo": {
     "name": "Travel Quest RPG",
     "slug": "travel-quest-rpg",
+    "scheme": "travelquest",
     "owner": "patrick.lorenz",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -15,12 +16,17 @@
       "permissions": [
         "android.permission.CAMERA",
         "android.permission.READ_MEDIA_IMAGES",
-        "android.permission.POST_NOTIFICATIONS"
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.ACTIVITY_RECOGNITION",
+        "android.permission.health.READ_STEPS"
       ]
     },
     "ios": {
       "bundleIdentifier": "com.travelquest.rpg",
-      "supportsTablet": false
+      "supportsTablet": false,
+      "infoPlist": {
+        "NSMotionUsageDescription": "Um deine täglichen und Reise-Schritte für Schritt-Quests auszulesen."
+      }
     },
     "web": {
       "bundler": "metro"
@@ -37,7 +43,14 @@
       ],
       "expo-notifications",
       "@react-native-google-signin/google-signin",
-      "expo-asset"
+      "expo-asset",
+      [
+        "expo-sensors",
+        {
+          "motionPermission": "Um deine Schritte für Reise-Quests auszulesen."
+        }
+      ],
+      "react-native-health-connect"
     ],
     "runtimeVersion": {
       "policy": "appVersion"

@@ -1,0 +1,66 @@
+# Changelog – Travel Quest RPG
+
+Alle nennenswerten Änderungen an diesem Projekt werden in dieser Datei dokumentiert.
+Das Format orientiert sich an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
+
+---
+
+## [Unreleased]
+
+### Added
+- **Optionale Story-Kapitel (Game-Story-Modus) inkl. Kapitel-Recap & Gruppen-Leaderboard (`CampaignChapter`, `ChapterRecapModal`):**
+  - Neues Datenbankmodell `CampaignChapter` (`campaign_chapters`) mit sequentiellem Status (`LOCKED` → `ACTIVE` → `COMPLETED`), neues optionales Feld `chapter_id` an `Quest` und `FeedEvent`, neuer Feed-Event-Typ `chapter_completed` sowie idempotente Startup-Schemamigration in `backend/app/main.py`.
+  - Neue API-Route `backend/app/api/routes/chapters.py` mit `GET/POST /api/v1/campaigns/{id}/chapters`, `PATCH/DELETE /api/v1/campaigns/{id}/chapters/{chapter_id}`, `POST /api/v1/campaigns/{id}/chapters/{chapter_id}/complete` (Admin-only) und `GET /api/v1/campaigns/{id}/chapters/{chapter_id}/recap`.
+  - Sequentielle Story-Logik: Beim Start einer Reise wird automatisch Kapitel 1 aktiviert; reise-weite Quests (`chapter_id = null`) bleiben immer aktiv. Beim Abschluss des aktiven Kapitels werden dessen Quests serverseitig deaktiviert (kein Abschließen, Fortschritt, Bearbeiten oder Rückgängigmachen mehr), das nächste Kapitel wird automatisch freigeschaltet, ein `chapter_completed`-Feed-Meilenstein angelegt und ein Kampagnen-Push gesendet.
+  - **Wizard & Admin:** Optionaler Kapitel-Builder in Schritt 1 & separate Quest-Auswahl pro Kapitel (inkl. Location-Matching) in Schritt 2 des `CreateCampaignWizardModal`; Kapitel-Verwaltung sowie Ziel-Kapitel-Auswahl für Paket-Importe und eigene Quests im `AdminScreen`.
+  - **Quests, Feed & Recap-Modal:** Horizontale Story-Kapitel-Leiste mit Status-Banner, Deaktivierungs-Badges an `QuestCard`, hervorgehobene Kapitel-Abschluss-Karte im `FeedScreen`/`PolaroidCard` und neues `ChapterRecapModal` mit Kapitel-Statistiken (Gruppen-XP, gelöste Quests, Abschlüsse, Polaroids) und Gruppen-Leaderboard.
+  - Neuer Backend-Integrationstest `test_story_chapters_lifecycle_locking_and_recap_leaderboard` in `backend/tests/test_travel_quest.py`.
+- **Schritt-Quests & Schritt-Synchronisation (`step_goal_mode`, `CampaignStepLog`, `StepSyncModal`):**
+  - Neues Datenbankmodell `CampaignStepLog` (`campaign_step_logs`), neues Feld `step_goal_mode` (`daily` | `campaign_total`) an `Quest`/`QuestTemplate` inkl. Startup-Schemamigration sowie neue API-Endpunkte `GET /api/v1/campaigns/{id}/steps/summary` und `POST /api/v1/campaigns/{id}/steps/sync`.
+  - Serverseitige Prüfung in `complete_quest`, dass Schritt-Quests erst nach Erreichen von 100 % des Schrittziels abgeschlossen werden können, sowie automatische Fortschrittsberechnung für Tages- und Reise-Gesamtziele.
+  - Native Schritt-Integration (`frontend/src/services/stepTracker.ts`) für **Android Health Connect** (`react-native-health-connect`) und **iOS Apple Health / Bewegung** (`expo-sensors` Pedometer) inkl. Berechtigungen & Plugins in `frontend/app.json` sowie graceful **manueller Fallback-Eingabe** im neuen `StepSyncModal`.
+  - Schritt-Sync-Banner im `QuestsScreen`, Schritt-Quest-Darstellung & Sync-Button an der `QuestCard` sowie Schritt-Quest-Erstellung (Tagesziel / Reise-Gesamtziel + Ziel-Presets) im `AdminScreen`.
+  - Neuer Backend-Integrationstest `test_step_quests_and_step_sync_lifecycle` in `backend/tests/test_travel_quest.py`.
+- **Fortschritts-Quests mit Progress Bar (`target_count`, `progress_unit`, `QuestProgress`):**
+  - Mehrstufige Challenges („Mache etwas X Mal“) inkl. neuem Endpunkt `POST /api/v1/campaigns/{id}/quests/{quest_id}/progress`, automatischer Startup-Migration (`quest_templates`/`quests`) und Synchronisation bei Abschluss sowie Schritt-zurück (`target_count - 1`) beim Rückgängigmachen.
+  - Neue und umgestellte Fortschritts-Quests in den Seed-Paketen (`gen_local_greeting` → 3 Bestellungen, `jp_konbini_mystery` → 3 Konbinis, `osa_kuromon_tasting` → 3 Spezialitäten, sowie neu `gen_5_local_dishes`, `gen_3_new_places` und `jp_5_vending_machines`); idempotentes Seeding aktualisiert bestehende Templates inkl. Titel, Beschreibung, XP und Zielwert.
+  - Visueller Fortschrittsbalken mit `+1` / `−1` Buttons direkt auf `QuestCard`, Ziel-Hinweis im `CompleteQuestModal`, Badge im `CreateCampaignWizardModal` und Formularfelder (Ziel-Anzahl & Einheit) beim Anlegen eigener Quests im `AdminScreen`.
+  - Neuer Integrationstest `test_progress_bar_quests_lifecycle` in `backend/tests/test_travel_quest.py`.
+- **4-Stufen-Reise-Wizard (`CreateCampaignWizardModal`):** Geführte Kampagnenerstellung mit Reise-Details & Zielort (`location`), Quest-Auswahl inkl. Location-Matching/Suche/Scope-Filter, Loot-Katalog-Auswahl sowie Einladungs- und Teilen-Schritt.
+- **Kuratierter Loot-Katalog & Loot-Pakete (`backend/app/services/loot_catalog.py`):** 70 vordefinierte Loots (50 generische Reise-Loots + 20 Japan-spezifische Loots) mit Scopes `general`, `country`, `city` und `place` sowie Kategorien (`genuss`, `entscheidung`, `komfort`, `erlebnis`).
+- **Neue Loot-Modelle & API-Endpunkte:** `LootPackage`, `LootTemplate`, `GET /api/v1/rpg/loot-catalog`, `GET /api/v1/rpg/loot-packages`, `GET /api/v1/campaigns/{id}/loot/packages`, `POST /api/v1/campaigns/{id}/loot/packages/import`, `POST /api/v1/campaigns/{id}/loot/pool/import`.
+- **Wiederholbarer XP-Loot-Shop:** Neue Endpunkte `GET /api/v1/campaigns/{id}/loot/overview` und `POST /api/v1/campaigns/{id}/loot/purchase` sowie komplett überarbeiteter `LootScreen` mit XP-Budget, Kauf aus Kampagnen-Pool oder persönlichem Profil-Loot und Statistik-Übersicht.
+- **Nutzerprofil-Verwaltung (`PATCH /api/v1/auth/me` & `SettingsModal`):** Bearbeitung von Anzeigename, Standard-Spielerklasse (`default_class_id`) und persönlichem Lieblings-Loot (`personal_loot_template_id`).
+- **Kampagnen-Planungsphase (`PLANNED` → `ACTIVE`):** Neuer Endpunkt `POST /api/v1/campaigns/{id}/start` inkl. Start-Button im `AdminScreen` und Push-Benachrichtigung; Quest-Abschlüsse und Loot-Käufe sind in `PLANNED` und `COMPLETED` gesperrt.
+- **Flexibler Klassenwechsel (`PATCH /api/v1/campaigns/{id}/me`):** Kostenloser Klassenwechsel in `PLANNED` oder bei 0 abgeschlossenen Quests, danach gegen **200 XP** (`CLASS_CHANGE_XP_COST`) mit `xp_spent`-Tracking.
+- **Web-Einladungsseite & Deep-Linking:** Neue HTML-Landingpage `GET /join/{invite_code}` im Backend, Custom URL Scheme `travelquest://` in `frontend/app.json` sowie `Linking`-Handler in `frontend/App.tsx` und `extractInviteCodeFromUrl` / `buildInviteLinks` im API-Client.
+- **Automatische Startup-Schemamigrationen:** `_ensure_schema_migrations` in `backend/app/main.py` ergänzt neue Spalten und PostgreSQL-Check-Constraints idempotent beim Start.
+- **Erweiterte Backend-Tests:** 4 neue Integrationstests in `backend/tests/test_travel_quest.py` für Profil/Planungsphase/XP-Klassenwechsel, Wizard/Deep-Link, XP-Loot-Shop/Profil-Loot und den 70-Item-Loot-Katalog.
+
+### Changed
+- **Weltweites Reise-RPG-Branding:** Neutralisierung rein Japan-spezifischer Texte, Icons und Gear-Badges (`map`, `globe`, Standardklasse `map_ranger`, Tab-Umbenennung „Polaroids“ → „Reise-Feed“, Theme-Kommentare).
+- **Admin-Screen erweitert:** Zusätzliche Bereiche zum Starten geplanter Reisen, Teilen von Einladungslinks, Importieren von Loot-Paketen und einzelnen Katalog-Loots sowie Erstellen eigener Loots mit XP-Kosten, Scope und Ortsbezug.
+- **Idempotentes Seeding erweitert:** `seed_initial_data` aktualisiert bestehende Quest-Typen, Spielerklassen, Loot-Pakete und Loot-Templates zuverlässig bei jedem Start.
+
+---
+
+## [2027-01-02]
+
+### Added
+- **Settings-Modal mit Developer Mode & Expo OTA Updates (`03e860f`):** Neues `SettingsModal` in `frontend/src/components/SettingsModal.tsx` inkl. Integration in `App.tsx`, `CampaignHubScreen.tsx` und `useAppStore.ts` zum Prüfen und Installieren von Expo OTA-Updates sowie Umschalten des Developer Mode.
+- **Repository-Richtlinien (`72453bb`):** `AGENTS.md` mit verbindlicher `ai-draft`-Branching-Regel hinzugefügt.
+
+---
+
+## [2027-01-01]
+
+### Added
+- **Vollbild-Polaroid-Viewer & Quest-Foto-Thumbnails (`d0f4aa5`):** Neue Komponenten `ImageLightboxModal.tsx` und `PolaroidPreviewOverlay.tsx`, Foto-Thumbnails an Quest-Karten sowie Vorbefüllung bestehender Notizen/Fotos beim Bearbeiten von Abschlüssen.
+- **Expo EAS & OTA-Updates (`1672baf`, `132250f`):** Konfiguration von Expo EAS (`eas.json`), `expo-updates` für OTA-Deployments, `expo-asset` für Android Metro-Bundling und `appVersionSource`.
+- **Initiales MVP (`bb1a46e`):**
+  - FastAPI-Backend mit Auth (Google Sign-In & Dev-Login), Kampagnen & Admin-Gatekeeping, RPG-Klassen & Highest-Perk-Wins-Logik, hierarchischen Quest-Paketen (Allgemein & Japan), First-Claim/Co-op-Quests, Live-Polaroid-Feed mit Emoji-Reaktionen, Loot-Pool & Inventar, Medien-Upload (GCS/lokal) und FCM-Push.
+  - React Native / Expo Frontend mit Zustand, TanStack Query, Offline-SQLite-Cache & SyncQueue, Login-, Hub-, Quests-, Feed-, Loot- und Admin-Screens.
+  - CI/CD-Pipelines (`.github/workflows/deploy-backend.yml`, `.github/workflows/deploy-frontend-ota.yml`), Docker Compose, `deploy.ps1` und `docs/PRD.md`.
+
+### Fixed
+- **Polaroid-Upload behoben (`d0f4aa5`):** Stabilisierung des Foto-Uploads und der Darstellung in `CompleteQuestModal.tsx`, `PolaroidCard.tsx` und `client.ts`.

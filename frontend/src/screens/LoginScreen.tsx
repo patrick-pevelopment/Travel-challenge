@@ -72,7 +72,6 @@ export const LoginScreen: React.FC = () => {
       style={styles.container}
     >
       <View style={styles.hero}>
-        <Text style={styles.logo}>⛩️</Text>
         <Text style={styles.title}>Travel Quest RPG</Text>
         <Text style={styles.subtitle}>
           Erinnerungen schaffen statt Foto-Spots abklappern.
@@ -88,7 +87,7 @@ export const LoginScreen: React.FC = () => {
           {loading ? (
             <ActivityIndicator color="#FFFFFF" />
           ) : (
-            <Text style={styles.googleBtnText}>🔐 Mit Google anmelden</Text>
+            <Text style={styles.googleBtnText}>Mit Google anmelden</Text>
           )}
         </Pressable>
 
@@ -131,10 +130,6 @@ const styles = StyleSheet.create({
   hero: {
     alignItems: "center",
     marginBottom: 28,
-  },
-  logo: {
-    fontSize: 60,
-    marginBottom: 8,
   },
   title: {
     fontSize: 28,

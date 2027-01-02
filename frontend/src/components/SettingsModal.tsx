@@ -1,6 +1,7 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Constants from "expo-constants";
 import * as Updates from "expo-updates";
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -11,9 +12,15 @@ import {
   StyleSheet,
   Switch,
   Text,
+  TextInput,
   View,
 } from "react-native";
-import { API_BASE_URL } from "../api/client";
+import {
+  API_BASE_URL,
+  fetchLootCatalog,
+  fetchPlayerClasses,
+  updateMyUserProfile,
+} from "../api/client";
 import { useAppStore } from "../store/useAppStore";
 import { theme } from "../theme";
 
@@ -54,17 +61,95 @@ function formatShortId(id: string | null | undefined): string {
 }
 
 export const SettingsModal: React.FC = () => {
+  const queryClient = useQueryClient();
   const user = useAppStore((s) => s.user);
   const developerMode = useAppStore((s) => s.developerMode);
   const settingsOpen = useAppStore((s) => s.settingsOpen);
+  const setUser = useAppStore((s) => s.setUser);
   const setDeveloperMode = useAppStore((s) => s.setDeveloperMode);
   const setSettingsOpen = useAppStore((s) => s.setSettingsOpen);
   const logout = useAppStore((s) => s.logout);
 
+  const [savingClassId, setSavingClassId] = useState<string | null>(null);
+  const [lootPickerOpen, setLootPickerOpen] = useState(false);
+  const [lootSearch, setLootSearch] = useState("");
+  const [savingLoot, setSavingLoot] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [reloading, setReloading] = useState(false);
   const [updateReady, setUpdateReady] = useState(false);
   const [feedback, setFeedback] = useState<UpdateFeedback | null>(null);
+
+  const classesQuery = useQuery({
+    queryKey: ["rpg-classes"],
+    queryFn: fetchPlayerClasses,
+    enabled: settingsOpen && Boolean(user),
+  });
+
+  const lootCatalogQuery = useQuery({
+    queryKey: ["rpg-loot-catalog"],
+    queryFn: fetchLootCatalog,
+    enabled: (settingsOpen || lootPickerOpen) && Boolean(user),
+  });
+
+  const filteredCatalog = useMemo(() => {
+    const q = lootSearch.trim().toLowerCase();
+    const list = lootCatalogQuery.data || [];
+    if (!q) return list;
+    return list.filter((item) =>
+      `${item.title} ${item.description || ""} ${item.category}`.toLowerCase().includes(q)
+    );
+  }, [lootCatalogQuery.data, lootSearch]);
+
+  const handleSelectPersonalLoot = async (templateId: string) => {
+    if (!user || savingLoot) return;
+    setSavingLoot(true);
+    try {
+      const updated = await updateMyUserProfile({ personal_loot_template_id: templateId });
+      setUser(updated);
+      await queryClient.invalidateQueries({ queryKey: ["loot-overview"] });
+      setLootPickerOpen(false);
+    } catch (err: any) {
+      Alert.alert(
+        "Fehler",
+        err?.response?.data?.detail || "Persönlicher Loot konnte nicht gespeichert werden."
+      );
+    } finally {
+      setSavingLoot(false);
+    }
+  };
+
+  const handleClearPersonalLoot = async () => {
+    if (!user || savingLoot) return;
+    setSavingLoot(true);
+    try {
+      const updated = await updateMyUserProfile({ clear_personal_loot: true });
+      setUser(updated);
+      await queryClient.invalidateQueries({ queryKey: ["loot-overview"] });
+    } catch (err: any) {
+      Alert.alert(
+        "Fehler",
+        err?.response?.data?.detail || "Persönlicher Loot konnte nicht entfernt werden."
+      );
+    } finally {
+      setSavingLoot(false);
+    }
+  };
+
+  const handleSelectDefaultClass = async (classId: string) => {
+    if (!user || user.default_class_id === classId || savingClassId) return;
+    setSavingClassId(classId);
+    try {
+      const updated = await updateMyUserProfile({ default_class_id: classId });
+      setUser(updated);
+    } catch (err: any) {
+      Alert.alert(
+        "Fehler",
+        err?.response?.data?.detail || "Standard-Klasse konnte nicht gespeichert werden."
+      );
+    } finally {
+      setSavingClassId(null);
+    }
+  };
 
   const appVersion = Constants.expoConfig?.version || "1.0.0";
   const runtimeVersion = Updates.runtimeVersion || appVersion;
@@ -182,7 +267,7 @@ export const SettingsModal: React.FC = () => {
       <View style={styles.backdrop}>
         <View style={styles.sheet}>
           <View style={styles.header}>
-            <Text style={styles.title}>⚙️ Einstellungen</Text>
+            <Text style={styles.title}>👤 Profil & Einstellungen</Text>
             <Pressable
               style={styles.closeBtn}
               onPress={() => setSettingsOpen(false)}
@@ -196,7 +281,7 @@ export const SettingsModal: React.FC = () => {
             {/* Account Card */}
             {user && (
               <View style={styles.card}>
-                <Text style={styles.sectionTitle}>Konto</Text>
+                <Text style={styles.sectionTitle}>Profil & Konto</Text>
                 <View style={styles.accountRow}>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.accountName}>{user.display_name}</Text>
@@ -205,6 +290,122 @@ export const SettingsModal: React.FC = () => {
                   <Pressable style={styles.logoutBtn} onPress={logout}>
                     <Text style={styles.logoutText}>Abmelden</Text>
                   </Pressable>
+                </View>
+              </View>
+            )}
+
+            {/* Default Player Class Card */}
+            {user && (
+              <View style={styles.card}>
+                <View>
+                  <Text style={styles.sectionTitle}>Standard-Spielerklasse</Text>
+                  <Text style={styles.hint}>
+                    Wird automatisch als Vorauswahl für neue Reisen genutzt. Pro Reise kannst du
+                    optional eine andere Klasse wählen.
+                  </Text>
+                </View>
+                {classesQuery.isLoading ? (
+                  <ActivityIndicator color={theme.colors.primary} />
+                ) : (
+                  <View style={styles.classList}>
+                    {(classesQuery.data || []).map((cls) => {
+                      const active = user.default_class_id === cls.id;
+                      const isSaving = savingClassId === cls.id;
+                      return (
+                        <Pressable
+                          key={cls.id}
+                          style={[styles.classOption, active && styles.classOptionActive]}
+                          onPress={() => handleSelectDefaultClass(cls.id)}
+                          disabled={Boolean(savingClassId)}
+                        >
+                          <Text style={styles.classIcon}>{cls.icon}</Text>
+                          <View style={{ flex: 1 }}>
+                            <View style={styles.classTitleRow}>
+                              <Text style={styles.classTitle}>{cls.name}</Text>
+                              {active && (
+                                <View style={styles.activeBadge}>
+                                  <Text style={styles.activeBadgeText}>Standard</Text>
+                                </View>
+                              )}
+                            </View>
+                            <Text style={styles.classPerks}>
+                              {cls.perks
+                                .map(
+                                  (p) =>
+                                    `+${Math.round((p.xp_multiplier - 1) * 100)}% ${p.quest_type_name}`
+                                )
+                                .join(" · ")}
+                            </Text>
+                          </View>
+                          {isSaving && <ActivityIndicator size="small" color={theme.colors.primary} />}
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                )}
+              </View>
+            )}
+
+            {/* Personal Profile Loot (1 Slot) */}
+            {user && (
+              <View style={styles.card}>
+                <View>
+                  <Text style={styles.sectionTitle}>⭐ Persönlicher Profil-Loot (1 Slot)</Text>
+                  <Text style={styles.hint}>
+                    Wähle 1 persönlichen Wunsch-Loot aus dem Katalog, der dir in jeder deiner Reisen
+                    zusätzlich zum Reise-Pool zum Erwerb mit XP zur Verfügung steht.
+                  </Text>
+                </View>
+
+                {user.personal_loot ? (
+                  <View style={styles.personalLootBox}>
+                    <Text style={styles.personalLootIcon}>
+                      {user.personal_loot.icon || "⭐"}
+                    </Text>
+                    <View style={{ flex: 1 }}>
+                      <View style={styles.classTitleRow}>
+                        <Text style={styles.classTitle}>{user.personal_loot.title}</Text>
+                        <View style={styles.lootCostPill}>
+                          <Text style={styles.lootCostPillText}>
+                            {user.personal_loot.xp_cost} XP
+                          </Text>
+                        </View>
+                      </View>
+                      {!!user.personal_loot.description && (
+                        <Text style={styles.classPerks}>{user.personal_loot.description}</Text>
+                      )}
+                    </View>
+                  </View>
+                ) : (
+                  <View style={styles.personalLootEmpty}>
+                    <Text style={styles.hint}>
+                      Noch kein persönlicher Loot gewählt.
+                    </Text>
+                  </View>
+                )}
+
+                <View style={styles.personalLootActions}>
+                  <Pressable
+                    style={[styles.primaryBtn, { flex: 1 }, savingLoot && styles.btnDisabled]}
+                    onPress={() => {
+                      setLootSearch("");
+                      setLootPickerOpen(true);
+                    }}
+                    disabled={savingLoot}
+                  >
+                    <Text style={styles.primaryBtnText}>
+                      {user.personal_loot ? "🎁 Loot ändern" : "🎁 Aus Katalog wählen"}
+                    </Text>
+                  </Pressable>
+                  {user.personal_loot && (
+                    <Pressable
+                      style={[styles.removeLootBtn, savingLoot && styles.btnDisabled]}
+                      onPress={handleClearPersonalLoot}
+                      disabled={savingLoot}
+                    >
+                      <Text style={styles.logoutText}>Entfernen</Text>
+                    </Pressable>
+                  )}
                 </View>
               </View>
             )}
@@ -296,6 +497,73 @@ export const SettingsModal: React.FC = () => {
           </ScrollView>
         </View>
       </View>
+
+      {/* Personal Loot Catalog Picker Modal */}
+      <Modal
+        visible={lootPickerOpen}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setLootPickerOpen(false)}
+      >
+        <View style={styles.backdrop}>
+          <View style={styles.sheet}>
+            <View style={styles.header}>
+              <Text style={styles.title}>🎁 Loot-Katalog</Text>
+              <Pressable
+                style={styles.closeBtn}
+                onPress={() => setLootPickerOpen(false)}
+                hitSlop={8}
+              >
+                <Text style={styles.closeText}>Schließen</Text>
+              </Pressable>
+            </View>
+            <View style={{ paddingHorizontal: 16, paddingTop: 12 }}>
+              <TextInput
+                style={styles.lootSearchInput}
+                placeholder="🔍 Loot durchsuchen..."
+                placeholderTextColor={theme.colors.inkMuted}
+                value={lootSearch}
+                onChangeText={setLootSearch}
+              />
+            </View>
+            <ScrollView contentContainerStyle={styles.content}>
+              {lootCatalogQuery.isLoading ? (
+                <ActivityIndicator color={theme.colors.primary} style={{ marginTop: 24 }} />
+              ) : (
+                filteredCatalog.map((item) => {
+                  const isCurrent = user?.personal_loot_template_id === item.id;
+                  return (
+                    <Pressable
+                      key={item.id}
+                      style={[styles.classOption, isCurrent && styles.classOptionActive]}
+                      onPress={() => handleSelectPersonalLoot(item.id)}
+                      disabled={savingLoot}
+                    >
+                      <Text style={styles.classIcon}>{item.icon || "🎁"}</Text>
+                      <View style={{ flex: 1 }}>
+                        <View style={styles.classTitleRow}>
+                          <Text style={styles.classTitle}>{item.title}</Text>
+                          <View style={styles.lootCostPill}>
+                            <Text style={styles.lootCostPillText}>{item.xp_cost} XP</Text>
+                          </View>
+                          {isCurrent && (
+                            <View style={styles.activeBadge}>
+                              <Text style={styles.activeBadgeText}>Gewählt</Text>
+                            </View>
+                          )}
+                        </View>
+                        {!!item.description && (
+                          <Text style={styles.classPerks}>{item.description}</Text>
+                        )}
+                      </View>
+                    </Pressable>
+                  );
+                })
+              )}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </Modal>
   );
 };
@@ -439,6 +707,52 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     fontSize: 12.5,
   },
+  classList: {
+    gap: 8,
+  },
+  classOption: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    padding: 10,
+    borderRadius: theme.radius.sm,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.bg,
+  },
+  classOptionActive: {
+    borderColor: theme.colors.primary,
+    backgroundColor: theme.colors.primarySoft,
+  },
+  classIcon: {
+    fontSize: 22,
+  },
+  classTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  classTitle: {
+    fontSize: 14,
+    fontWeight: "800",
+    color: theme.colors.ink,
+  },
+  classPerks: {
+    fontSize: 11.5,
+    color: theme.colors.inkMuted,
+    marginTop: 2,
+  },
+  activeBadge: {
+    backgroundColor: theme.colors.primary,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: theme.radius.pill,
+  },
+  activeBadgeText: {
+    color: "#FFFFFF",
+    fontSize: 10,
+    fontWeight: "800",
+  },
   switchRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -539,5 +853,59 @@ const styles = StyleSheet.create({
     color: "#FFFFFF",
     fontWeight: "800",
     fontSize: 13.5,
+  },
+  personalLootBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    padding: 12,
+    borderRadius: theme.radius.sm,
+    borderWidth: 1,
+    borderColor: theme.colors.gold,
+    backgroundColor: theme.colors.goldSoft,
+  },
+  personalLootIcon: {
+    fontSize: 26,
+  },
+  personalLootEmpty: {
+    padding: 10,
+    borderRadius: theme.radius.sm,
+    backgroundColor: theme.colors.bg,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+  },
+  personalLootActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  removeLootBtn: {
+    backgroundColor: theme.colors.dangerSoft,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+    borderRadius: theme.radius.pill,
+  },
+  lootCostPill: {
+    backgroundColor: theme.colors.surface,
+    borderWidth: 1,
+    borderColor: theme.colors.gold,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: theme.radius.pill,
+  },
+  lootCostPillText: {
+    fontSize: 10.5,
+    fontWeight: "800",
+    color: theme.colors.gold,
+  },
+  lootSearchInput: {
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    borderRadius: theme.radius.pill,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    backgroundColor: theme.colors.surface,
+    color: theme.colors.ink,
+    fontSize: 14,
   },
 });

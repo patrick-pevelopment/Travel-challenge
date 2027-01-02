@@ -4,28 +4,35 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.models import (
     ClassTypePerk,
+    LootPackage,
+    LootTemplate,
     PlayerClass,
     QuestPackage,
     QuestTemplate,
     QuestTemplateType,
     QuestType,
 )
+from app.services.loot_catalog import (
+    DEFAULT_LOOT_POOL_SEED,
+    LOOT_CATALOG_SEED,
+    LOOT_PACKAGES_SEED,
+)
 
 QUEST_TYPES_SEED = [
-    {"id": "foodie", "name": "Foodie", "icon": "🍜", "color": "#F97316"},
+    {"id": "foodie", "name": "Foodie", "icon": "🍽️", "color": "#F97316"},
     {"id": "adventure", "name": "Abenteuer", "icon": "🧭", "color": "#10B981"},
-    {"id": "culture", "name": "Kultur", "icon": "⛩️", "color": "#8B5CF6"},
+    {"id": "culture", "name": "Kultur", "icon": "🏛️", "color": "#8B5CF6"},
     {"id": "social", "name": "Social", "icon": "🤝", "color": "#EC4899"},
     {"id": "explorer", "name": "Entdecker", "icon": "🗺️", "color": "#0EA5E9"},
-    {"id": "relax", "name": "Genuss", "icon": "♨️", "color": "#14B8A6"},
+    {"id": "relax", "name": "Genuss", "icon": "☕", "color": "#14B8A6"},
 ]
 
 PLAYER_CLASSES_SEED = [
     {
         "id": "foodie_alchemist",
         "name": "Foodie-Alchemist",
-        "description": "Meister der lokalen Küche, Konbini-Geheimtipps und versteckten Izakayas.",
-        "icon": "🍜",
+        "description": "Meister der lokalen Küche, Streetfood-Geheimtipps und versteckten Lokale.",
+        "icon": "🍽️",
         "accent_color": "#F97316",
         "perks": {"foodie": Decimal("1.20"), "relax": Decimal("1.10")},
     },
@@ -40,8 +47,8 @@ PLAYER_CLASSES_SEED = [
     {
         "id": "alley_scout",
         "name": "Gassen-Scout",
-        "description": "Stöbert abseits der Touristenpfade in Seitengassen, Schreinen und kleinen Läden.",
-        "icon": "🏮",
+        "description": "Stöbert abseits der Touristenpfade in Seitengassen, historischen Orten und kleinen Läden.",
+        "icon": "🔍",
         "accent_color": "#0EA5E9",
         "perks": {"explorer": Decimal("1.20"), "culture": Decimal("1.10")},
     },
@@ -55,14 +62,8 @@ PLAYER_CLASSES_SEED = [
     },
 ]
 
-DEFAULT_LOOT_POOL_SEED = [
-    {"title": "Gachapon-Budget (500 ¥)", "description": "Einmal frei drehen am Automaten deiner Wahl – auf Gruppenkasse!", "icon": "🎰"},
-    {"title": "Streetfood-Freifahrtschein", "description": "Ein Snack oder Getränk am Stand deiner Wahl geht auf die Gruppe.", "icon": "🍡"},
-    {"title": "Restaurant-Hoheit", "description": "Du bestimmst das nächste Abendessen – ohne Diskussion.", "icon": "🍣"},
-    {"title": "1× Tagesplan-Veto", "description": "Schiebe einen Programmpunkt oder wähle spontan eine Alternative.", "icon": "🛡️"},
-    {"title": "Konbini-Raubzug", "description": "Freie Auswahl für 1 Dessert + 1 Getränk im nächsten 7-Eleven/Lawson/FamilyMart.", "icon": "🏪"},
-    {"title": "Don-Quijote-Joker", "description": "Ein kleines skurriles Souvenir (bis 1.000 ¥) auf Kosten der Mitreisenden.", "icon": "🐧"},
-]
+# Loot Catalog & Packages are defined in app.services.loot_catalog
+# (50 generic travel loots + 20 Japan-specific loots across general/country/city/place scopes).
 
 QUEST_PACKAGES_SEED = [
     {
@@ -75,11 +76,13 @@ QUEST_PACKAGES_SEED = [
         "quests": [
             {
                 "id": "gen_local_greeting",
-                "title": "In Landessprache bestellen",
-                "description": "Bestelle ein komplettes Essen oder Getränk ausschließlich in der Landessprache.",
-                "base_xp": 100,
+                "title": "3× in Landessprache bestellen",
+                "description": "Bestelle an drei verschiedenen Orten ein Essen oder Getränk komplett in der Landessprache.",
+                "base_xp": 140,
                 "max_claims": None,
                 "is_coop": False,
+                "target_count": 3,
+                "progress_unit": "Bestellungen",
                 "types": ["social", "culture"],
             },
             {
@@ -109,6 +112,28 @@ QUEST_PACKAGES_SEED = [
                 "is_coop": False,
                 "types": ["adventure"],
             },
+            {
+                "id": "gen_5_local_dishes",
+                "title": "5 lokale Spezialitäten probieren",
+                "description": "Koste während der Reise fünf verschiedene regionale Gerichte oder Snacks, die du noch nie gegessen hast.",
+                "base_xp": 220,
+                "max_claims": None,
+                "is_coop": False,
+                "target_count": 5,
+                "progress_unit": "Gerichte",
+                "types": ["foodie", "culture"],
+            },
+            {
+                "id": "gen_3_new_places",
+                "title": "3 versteckte Spots entdecken",
+                "description": "Finde abseits der Hauptstraßen drei besondere Cafés, Aussichtspunkte oder Gassen.",
+                "base_xp": 180,
+                "max_claims": None,
+                "is_coop": False,
+                "target_count": 3,
+                "progress_unit": "Spots",
+                "types": ["explorer", "adventure"],
+            },
         ],
     },
     {
@@ -121,11 +146,13 @@ QUEST_PACKAGES_SEED = [
         "quests": [
             {
                 "id": "jp_konbini_mystery",
-                "title": "Unbekanntes Konbini-Essen testen",
-                "description": "Kaufe im 7-Eleven, Lawson oder FamilyMart einen Snack, bei dem du vorher nicht genau weißt, was drin ist.",
-                "base_xp": 110,
+                "title": "Konbini-Trilogie: 3 unbekannte Snacks testen",
+                "description": "Kaufe je einmal bei 7-Eleven, Lawson und FamilyMart einen Snack, bei dem du vorher nicht genau weißt, was drin ist.",
+                "base_xp": 150,
                 "max_claims": None,
                 "is_coop": False,
+                "target_count": 3,
+                "progress_unit": "Konbinis",
                 "types": ["foodie", "adventure"],
             },
             {
@@ -172,6 +199,17 @@ QUEST_PACKAGES_SEED = [
                 "max_claims": None,
                 "is_coop": False,
                 "types": ["culture", "adventure"],
+            },
+            {
+                "id": "jp_5_vending_machines",
+                "title": "5 verschiedene Automaten-Drinks testen",
+                "description": "Probiere im Laufe der Reise fünf unterschiedliche Getränke aus japanischen Automaten.",
+                "base_xp": 180,
+                "max_claims": None,
+                "is_coop": False,
+                "target_count": 5,
+                "progress_unit": "Drinks",
+                "types": ["foodie", "explorer"],
             },
         ],
     },
@@ -294,6 +332,8 @@ QUEST_PACKAGES_SEED = [
                 "base_xp": 210,
                 "max_claims": None,
                 "is_coop": True,
+                "target_count": 3,
+                "progress_unit": "Spezialitäten",
                 "types": ["foodie", "social"],
                 "lat": 34.6655,
                 "lng": 135.5065,
@@ -373,12 +413,16 @@ QUEST_PACKAGES_SEED = [
 
 
 async def seed_initial_data(db: AsyncSession) -> None:
-    """Idempotently seeds QuestTypes, PlayerClasses, Perks, and Japan QuestPackages."""
+    """Idempotently seeds QuestTypes, PlayerClasses, Perks, and QuestPackages."""
     # 1. Quest Types
     for qt in QUEST_TYPES_SEED:
         existing = await db.get(QuestType, qt["id"])
         if not existing:
             db.add(QuestType(**qt))
+        else:
+            existing.name = qt["name"]
+            existing.icon = qt["icon"]
+            existing.color = qt["color"]
 
     await db.flush()
 
@@ -396,6 +440,11 @@ async def seed_initial_data(db: AsyncSession) -> None:
                 )
             )
             await db.flush()
+        else:
+            existing.name = pc["name"]
+            existing.description = pc["description"]
+            existing.icon = pc["icon"]
+            existing.accent_color = pc["accent_color"]
         for qt_id, mult in pc["perks"].items():
             perk_existing = await db.execute(
                 select(ClassTypePerk).where(
@@ -444,6 +493,8 @@ async def seed_initial_data(db: AsyncSession) -> None:
                         base_xp=q["base_xp"],
                         max_claims=q.get("max_claims"),
                         is_coop=q.get("is_coop", False),
+                        target_count=q.get("target_count", 1),
+                        progress_unit=q.get("progress_unit"),
                         lat=q.get("lat"),
                         lng=q.get("lng"),
                         radius_m=q.get("radius_m", 250),
@@ -452,5 +503,59 @@ async def seed_initial_data(db: AsyncSession) -> None:
                 await db.flush()
                 for t_id in q.get("types", []):
                     db.add(QuestTemplateType(template_id=q["id"], quest_type_id=t_id))
+            else:
+                existing_tpl.title = q["title"]
+                existing_tpl.description = q["description"]
+                existing_tpl.base_xp = q["base_xp"]
+                existing_tpl.target_count = q.get("target_count", 1)
+                existing_tpl.progress_unit = q.get("progress_unit")
+
+    # 4. Loot Packages & Catalog Templates
+    for pkg in LOOT_PACKAGES_SEED:
+        existing_pkg = await db.get(LootPackage, pkg["id"])
+        if not existing_pkg:
+            db.add(
+                LootPackage(
+                    id=pkg["id"],
+                    name=pkg["name"],
+                    description=pkg["description"],
+                    scope=pkg["scope"],
+                    location_ref=pkg["location_ref"],
+                    icon=pkg["icon"],
+                )
+            )
+            await db.flush()
+        else:
+            existing_pkg.name = pkg["name"]
+            existing_pkg.description = pkg["description"]
+            existing_pkg.scope = pkg["scope"]
+            existing_pkg.location_ref = pkg["location_ref"]
+            existing_pkg.icon = pkg["icon"]
+
+    for lt in LOOT_CATALOG_SEED:
+        existing_lt = await db.get(LootTemplate, lt["id"])
+        if not existing_lt:
+            db.add(
+                LootTemplate(
+                    id=lt["id"],
+                    package_id=lt["package_id"],
+                    title=lt["title"],
+                    description=lt["description"],
+                    icon=lt["icon"],
+                    category=lt["category"],
+                    xp_cost=lt["xp_cost"],
+                    scope=lt["scope"],
+                    location_ref=lt["location_ref"],
+                )
+            )
+        else:
+            existing_lt.package_id = lt["package_id"]
+            existing_lt.title = lt["title"]
+            existing_lt.description = lt["description"]
+            existing_lt.icon = lt["icon"]
+            existing_lt.category = lt["category"]
+            existing_lt.xp_cost = lt["xp_cost"]
+            existing_lt.scope = lt["scope"]
+            existing_lt.location_ref = lt["location_ref"]
 
     await db.commit()

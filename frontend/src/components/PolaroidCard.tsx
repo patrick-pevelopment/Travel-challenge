@@ -5,11 +5,12 @@ import type { FeedEventOut } from "../types/api";
 import { AvatarBadge } from "./AvatarBadge";
 import { ImageLightboxModal } from "./ImageLightboxModal";
 
-const QUICK_EMOJIS = ["🔥", "😂", "👏", "🍜"];
+const QUICK_EMOJIS = ["🔥", "😂", "👏", "❤️"];
 
 interface Props {
   event: FeedEventOut;
   onToggleReaction: (eventId: string, emoji: string) => void;
+  onOpenChapterRecap?: (chapterId: string) => void;
 }
 
 function formatTime(iso: string): string {
@@ -26,7 +27,11 @@ function formatTime(iso: string): string {
   }
 }
 
-export const PolaroidCard: React.FC<Props> = ({ event, onToggleReaction }) => {
+export const PolaroidCard: React.FC<Props> = ({
+  event,
+  onToggleReaction,
+  onOpenChapterRecap,
+}) => {
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [imageLoadFailed, setImageLoadFailed] = useState(false);
 
@@ -36,7 +41,34 @@ export const PolaroidCard: React.FC<Props> = ({ event, onToggleReaction }) => {
     setImageLoadFailed(false);
   }, [imageUri]);
 
-  // System Events (Level-Up, Loot Redeemed, Member Joined)
+  // System Events (Chapter Completed, Level-Up, Loot Redeemed, Member Joined)
+  if (event.event_type === "chapter_completed") {
+    return (
+      <View style={styles.chapterEventCard}>
+        <View style={styles.chapterEventTop}>
+          <Text style={styles.systemIcon}>🏁</Text>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.chapterEventKicker}>
+              KAPITEL ABGESCHLOSSEN · {formatTime(event.synced_at)}
+            </Text>
+            {event.chapter_title ? (
+              <Text style={styles.chapterEventTitle}>{event.chapter_title}</Text>
+            ) : null}
+          </View>
+        </View>
+        {event.note ? <Text style={styles.chapterEventBody}>{event.note}</Text> : null}
+        {event.chapter_id && onOpenChapterRecap ? (
+          <Pressable
+            style={styles.chapterRecapBtn}
+            onPress={() => onOpenChapterRecap(event.chapter_id!)}
+          >
+            <Text style={styles.chapterRecapBtnText}>🏆 Statistik & Gruppen-Leaderboard ansehen</Text>
+          </Pressable>
+        ) : null}
+      </View>
+    );
+  }
+
   if (event.event_type !== "quest_completed") {
     const icon =
       event.event_type === "level_up"
@@ -82,12 +114,12 @@ export const PolaroidCard: React.FC<Props> = ({ event, onToggleReaction }) => {
           )}
           {event.is_first_claim_winner && (
             <View style={styles.firstClaimBadge}>
-              <Text style={styles.firstClaimText}>🔒 First-Claim</Text>
+              <Text style={styles.firstClaimText}>First-Claim</Text>
             </View>
           )}
           {event.is_late_first_claim && (
             <View style={styles.memoryBadge}>
-              <Text style={styles.memoryText}>📷 Erinnerung</Text>
+              <Text style={styles.memoryText}>Erinnerung</Text>
             </View>
           )}
         </View>
@@ -97,7 +129,7 @@ export const PolaroidCard: React.FC<Props> = ({ event, onToggleReaction }) => {
         imageLoadFailed ? (
           <View style={styles.photoFallback}>
             <Text style={styles.photoFallbackText}>
-              🖼️ Foto konnte nicht geladen werden – zum Aktualisieren nach unten ziehen
+              Foto konnte nicht geladen werden – zum Aktualisieren nach unten ziehen
             </Text>
           </View>
         ) : (
@@ -131,15 +163,13 @@ export const PolaroidCard: React.FC<Props> = ({ event, onToggleReaction }) => {
         <View style={styles.typeRow}>
           {event.quest_types.map((t) => (
             <View key={t.id} style={styles.typePill}>
-              <Text style={styles.typePillText}>
-                {t.icon} {t.name}
-              </Text>
+              <Text style={styles.typePillText}>{t.name}</Text>
             </View>
           ))}
           {event.applied_perk_multiplier && event.applied_perk_multiplier > 1 ? (
             <View style={styles.perkPill}>
               <Text style={styles.perkPillText}>
-                ✨ {Math.round((event.applied_perk_multiplier - 1) * 100)}% Klassen-Perk
+                {Math.round((event.applied_perk_multiplier - 1) * 100)}% Klassen-Perk
               </Text>
             </View>
           ) : null}
@@ -350,5 +380,48 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: "600",
     color: theme.colors.ink,
+  },
+  chapterEventCard: {
+    backgroundColor: "#FFF9EA",
+    borderRadius: theme.radius.md,
+    borderWidth: 1.5,
+    borderColor: theme.colors.gold,
+    padding: 14,
+    marginBottom: 12,
+    gap: 8,
+  },
+  chapterEventTop: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  chapterEventKicker: {
+    fontSize: 11,
+    fontWeight: "800",
+    color: theme.colors.gold,
+    letterSpacing: 0.4,
+  },
+  chapterEventTitle: {
+    fontSize: 16,
+    fontWeight: "800",
+    color: theme.colors.ink,
+  },
+  chapterEventBody: {
+    fontSize: 13.5,
+    color: theme.colors.ink,
+    lineHeight: 19,
+  },
+  chapterRecapBtn: {
+    backgroundColor: theme.colors.ink,
+    borderRadius: theme.radius.pill,
+    paddingVertical: 9,
+    paddingHorizontal: 14,
+    alignItems: "center",
+    alignSelf: "flex-start",
+  },
+  chapterRecapBtnText: {
+    color: "#FFFFFF",
+    fontSize: 12.5,
+    fontWeight: "800",
   },
 });

@@ -7,12 +7,14 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import get_active_membership, require_campaign_admin
+from app.api.deps import get_active_membership, get_campaign_or_404, require_campaign_admin
 from app.api.routes.campaigns import import_packages_into_campaign
 from app.api.routes.feed import serialize_feed_events
 from app.core.database import get_db
 from app.models.models import (
+    CampaignChapter,
     CampaignMember,
+    CampaignStepLog,
     ClassTypePerk,
     FeedEvent,
     LootPoolItem,
@@ -20,6 +22,7 @@ from app.models.models import (
     QuestAssignedType,
     QuestPackage,
     QuestPin,
+    QuestProgress,
     QuestType,
     UserInventoryItem,
 )
@@ -34,6 +37,8 @@ from app.schemas.schemas import (
     QuestCreateRequest,
     QuestOut,
     QuestPackageOut,
+    QuestProgressOut,
+    QuestProgressUpdateRequest,
     QuestTypeOut,
     QuestUpdateRequest,
 )
@@ -91,6 +96,40 @@ async def list_campaign_packages(
     return out
 
 
+async def _ensure_quest_chapter_playable(db: AsyncSession, quest: Quest) -> None:
+    if quest.chapter_id is None:
+        return
+    chapter = await db.get(CampaignChapter, quest.chapter_id)
+    if chapter is None:
+        return
+    if chapter.status == "COMPLETED":
+        raise HTTPException(
+            status_code=400,
+            detail=f"Das Kapitel „{chapter.title}“ ist bereits abgeschlossen. Quests aus diesem Kapitel sind deaktiviert.",
+        )
+    if chapter.status == "LOCKED":
+        raise HTTPException(
+            status_code=400,
+            detail=f"Das Kapitel „{chapter.title}“ ist noch gesperrt. Schließe zuerst das aktuelle Kapitel ab.",
+        )
+
+
+async def _validate_assignable_chapter(
+    db: AsyncSession, campaign_id: UUID, chapter_id: Optional[UUID]
+) -> Optional[CampaignChapter]:
+    if chapter_id is None:
+        return None
+    chapter = await db.get(CampaignChapter, chapter_id)
+    if not chapter or chapter.campaign_id != campaign_id:
+        raise HTTPException(status_code=404, detail="Kapitel nicht gefunden.")
+    if chapter.status == "COMPLETED":
+        raise HTTPException(
+            status_code=400,
+            detail="Einem abgeschlossenen Kapitel können keine Quests mehr zugeordnet werden.",
+        )
+    return chapter
+
+
 @router.post("/packages/import", response_model=ImportPackagesResponse)
 async def import_campaign_packages(
     campaign_id: UUID,
@@ -98,7 +137,10 @@ async def import_campaign_packages(
     _admin: CampaignMember = Depends(require_campaign_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    imported, skipped = await import_packages_into_campaign(db, campaign_id, payload.package_ids)
+    await _validate_assignable_chapter(db, campaign_id, payload.chapter_id)
+    imported, skipped = await import_packages_into_campaign(
+        db, campaign_id, payload.package_ids, chapter_id=payload.chapter_id
+    )
     await db.commit()
     return ImportPackagesResponse(imported_count=imported, skipped_duplicates=skipped)
 
@@ -108,6 +150,7 @@ async def list_quests(
     campaign_id: UUID,
     scope: Optional[str] = Query(default=None),
     location_ref: Optional[str] = Query(default=None),
+    chapter_id: Optional[str] = Query(default=None),
     type_id: Optional[str] = Query(default=None),
     include_completed: bool = Query(default=False),
     pinned_only: bool = Query(default=False),
@@ -117,7 +160,10 @@ async def list_quests(
 ):
     q_stmt = (
         select(Quest)
-        .options(selectinload(Quest.assigned_types).selectinload(QuestAssignedType.quest_type))
+        .options(
+            selectinload(Quest.assigned_types).selectinload(QuestAssignedType.quest_type),
+            selectinload(Quest.chapter),
+        )
         .where(Quest.campaign_id == campaign_id)
         .order_by(Quest.created_at.desc())
     )
@@ -125,6 +171,15 @@ async def list_quests(
         q_stmt = q_stmt.where(Quest.scope == scope)
     if location_ref:
         q_stmt = q_stmt.where(Quest.location_ref == location_ref)
+    if isinstance(chapter_id, str) and chapter_id:
+        if chapter_id == "global":
+            q_stmt = q_stmt.where(Quest.chapter_id.is_(None))
+        else:
+            try:
+                parsed_cid = UUID(chapter_id)
+            except ValueError:
+                raise HTTPException(status_code=400, detail="Ungültige chapter_id.")
+            q_stmt = q_stmt.where(Quest.chapter_id == parsed_cid)
 
     quests = list((await db.execute(q_stmt)).scalars().all())
 
@@ -136,6 +191,26 @@ async def list_quests(
         )
     )
     pinned_ids = {row[0] for row in pins_res.all()}
+
+    # Progress for current user
+    progress_res = await db.execute(
+        select(QuestProgress.quest_id, QuestProgress.current_count).where(
+            QuestProgress.campaign_id == campaign_id,
+            QuestProgress.user_id == member.user_id,
+        )
+    )
+    progress_by_quest = {row[0]: int(row[1]) for row in progress_res.all()}
+
+    # Step logs for current user (used to compute live progress for step quests)
+    step_logs_res = await db.execute(
+        select(CampaignStepLog.steps).where(
+            CampaignStepLog.campaign_id == campaign_id,
+            CampaignStepLog.user_id == member.user_id,
+        )
+    )
+    step_values = [max(0, int(row[0] or 0)) for row in step_logs_res.all()]
+    best_day_steps = max(step_values) if step_values else 0
+    total_steps = sum(step_values)
 
     # Completion events in this campaign
     completions_res = await db.execute(
@@ -218,11 +293,28 @@ async def list_quests(
             )
 
         pot_xp, pot_perk, pot_mult = calculate_highest_perk_xp(q.base_xp, q_type_ids, perks_map)
+        target_count = max(1, int(q.target_count or 1))
+        if completed_by_me:
+            my_progress = target_count
+        elif q.step_goal_mode == "daily":
+            my_progress = min(target_count, max(0, best_day_steps))
+        elif q.step_goal_mode == "campaign_total":
+            my_progress = min(target_count, max(0, total_steps))
+        else:
+            my_progress = min(target_count, max(0, progress_by_quest.get(q.id, 0)))
+
+        chapter_status = q.chapter.status if q.chapter else None
+        is_disabled_by_chapter = chapter_status in ("COMPLETED", "LOCKED")
 
         results.append(
             QuestOut(
                 id=q.id,
                 campaign_id=q.campaign_id,
+                chapter_id=q.chapter_id,
+                chapter_title=q.chapter.title if q.chapter else None,
+                chapter_status=chapter_status,  # type: ignore[arg-type]
+                chapter_order_index=q.chapter.order_index if q.chapter else None,
+                is_disabled_by_chapter=is_disabled_by_chapter,
                 template_key=q.template_key,
                 title=q.title,
                 description=q.description,
@@ -231,6 +323,10 @@ async def list_quests(
                 base_xp=q.base_xp,
                 max_claims=q.max_claims,
                 is_coop=q.is_coop,
+                target_count=target_count,
+                progress_unit=q.progress_unit or ("Schritte" if q.step_goal_mode else None),
+                step_goal_mode=q.step_goal_mode,  # type: ignore[arg-type]
+                my_progress=my_progress,
                 lat=q.lat,
                 lng=q.lng,
                 radius_m=q.radius_m,
@@ -275,8 +371,15 @@ async def create_quest(
         if missing:
             raise HTTPException(status_code=400, detail=f"Unbekannte Quest-Typen: {', '.join(missing)}")
 
+    resolved_progress_unit = (payload.progress_unit.strip() or None) if payload.progress_unit else None
+    if payload.step_goal_mode and not resolved_progress_unit:
+        resolved_progress_unit = "Schritte"
+
+    await _validate_assignable_chapter(db, campaign_id, payload.chapter_id)
+
     quest = Quest(
         campaign_id=campaign_id,
+        chapter_id=payload.chapter_id,
         title=payload.title.strip(),
         description=payload.description,
         scope=payload.scope,
@@ -284,6 +387,9 @@ async def create_quest(
         base_xp=payload.base_xp,
         max_claims=payload.max_claims,
         is_coop=payload.is_coop,
+        target_count=payload.target_count,
+        progress_unit=resolved_progress_unit,
+        step_goal_mode=payload.step_goal_mode,
         lat=payload.lat,
         lng=payload.lng,
         radius_m=payload.radius_m,
@@ -334,6 +440,11 @@ async def update_quest(
         quest.scope = payload.scope
     if payload.location_ref is not None:
         quest.location_ref = payload.location_ref
+    if payload.clear_chapter_id:
+        quest.chapter_id = None
+    elif payload.chapter_id is not None:
+        await _validate_assignable_chapter(db, campaign_id, payload.chapter_id)
+        quest.chapter_id = payload.chapter_id
     if payload.base_xp is not None:
         quest.base_xp = payload.base_xp
     if payload.clear_max_claims:
@@ -342,6 +453,16 @@ async def update_quest(
         quest.max_claims = payload.max_claims
     if payload.is_coop is not None:
         quest.is_coop = payload.is_coop
+    if payload.target_count is not None:
+        quest.target_count = payload.target_count
+    if payload.progress_unit is not None:
+        quest.progress_unit = payload.progress_unit.strip() or None
+    if payload.clear_step_goal_mode:
+        quest.step_goal_mode = None
+    elif payload.step_goal_mode is not None:
+        quest.step_goal_mode = payload.step_goal_mode
+        if not quest.progress_unit:
+            quest.progress_unit = "Schritte"
     if payload.lat is not None:
         quest.lat = payload.lat
     if payload.lng is not None:
@@ -381,6 +502,12 @@ async def delete_quest(
     quest = await db.get(Quest, quest_id)
     if not quest or quest.campaign_id != campaign_id:
         raise HTTPException(status_code=404, detail="Quest nicht gefunden.")
+
+    if quest.step_goal_mode is not None:
+        raise HTTPException(
+            status_code=400,
+            detail="Fortschritt für Schritt-Quests wird über die Schritt-Synchronisation übernommen.",
+        )
     await db.delete(quest)
     await db.commit()
 
@@ -395,6 +522,12 @@ async def pin_quest(
     quest = await db.get(Quest, quest_id)
     if not quest or quest.campaign_id != campaign_id:
         raise HTTPException(status_code=404, detail="Quest nicht gefunden.")
+
+    if quest.step_goal_mode is not None:
+        raise HTTPException(
+            status_code=400,
+            detail="Fortschritt für Schritt-Quests wird über die Schritt-Synchronisation übernommen.",
+        )
     existing = await db.execute(
         select(QuestPin).where(
             QuestPin.campaign_id == campaign_id,
@@ -427,6 +560,128 @@ async def unpin_quest(
         await db.commit()
 
 
+@router.post("/quests/{quest_id}/progress", response_model=QuestProgressOut)
+async def update_quest_progress(
+    campaign_id: UUID,
+    quest_id: UUID,
+    payload: QuestProgressUpdateRequest,
+    member: CampaignMember = Depends(get_active_membership),
+    db: AsyncSession = Depends(get_db),
+):
+    campaign = await get_campaign_or_404(campaign_id, db)
+    if campaign.status == "PLANNED":
+        raise HTTPException(
+            status_code=400,
+            detail="Die Reise ist noch in Planung. Der Admin muss die Reise erst starten, bevor Fortschritt eingetragen werden kann.",
+        )
+    if campaign.status == "COMPLETED":
+        raise HTTPException(
+            status_code=400,
+            detail="Diese Reise ist bereits abgeschlossen.",
+        )
+
+    quest = await db.get(Quest, quest_id)
+    if not quest or quest.campaign_id != campaign_id:
+        raise HTTPException(status_code=404, detail="Quest nicht gefunden.")
+    await _ensure_quest_chapter_playable(db, quest)
+
+    if quest.step_goal_mode is not None:
+        raise HTTPException(
+            status_code=400,
+            detail="Fortschritt für Schritt-Quests wird über die Schritt-Synchronisation übernommen.",
+        )
+
+    own_existing = await db.execute(
+        select(FeedEvent.id).where(
+            FeedEvent.campaign_id == campaign_id,
+            FeedEvent.quest_id == quest_id,
+            FeedEvent.user_id == member.user_id,
+            FeedEvent.event_type == "quest_completed",
+        )
+    )
+    if own_existing.scalar_one_or_none():
+        raise HTTPException(status_code=409, detail="Du hast diese Quest bereits abgeschlossen.")
+
+    # Enforce step goal reached for step quests before completion
+    if quest.step_goal_mode is not None:
+        step_logs_res = await db.execute(
+            select(CampaignStepLog.steps).where(
+                CampaignStepLog.campaign_id == campaign_id,
+                CampaignStepLog.user_id == member.user_id,
+            )
+        )
+        step_values = [max(0, int(row[0] or 0)) for row in step_logs_res.all()]
+        achieved_steps = (
+            (max(step_values) if step_values else 0)
+            if quest.step_goal_mode == "daily"
+            else sum(step_values)
+        )
+        target_steps = max(1, int(quest.target_count or 1))
+        if achieved_steps < target_steps:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Schrittziel noch nicht erreicht ({achieved_steps:,} / {target_steps:,} Schritte). "
+                    "Bitte synchronisiere zuerst deine Schritte."
+                ).replace(",", "."),
+            )
+
+    if quest.max_claims is not None:
+        valid_claims_res = await db.execute(
+            select(func.count(FeedEvent.id)).where(
+                FeedEvent.campaign_id == campaign_id,
+                FeedEvent.quest_id == quest_id,
+                FeedEvent.event_type == "quest_completed",
+                FeedEvent.is_late_first_claim.is_(False),
+            )
+        )
+        if int(valid_claims_res.scalar_one()) >= quest.max_claims:
+            raise HTTPException(
+                status_code=409,
+                detail="Diese First-Claim-Quest wurde bereits von jemand anderem gesichert!",
+            )
+
+    target_count = max(1, int(quest.target_count or 1))
+    prog_res = await db.execute(
+        select(QuestProgress).where(
+            QuestProgress.campaign_id == campaign_id,
+            QuestProgress.user_id == member.user_id,
+            QuestProgress.quest_id == quest_id,
+        )
+    )
+    prog = prog_res.scalar_one_or_none()
+    current = prog.current_count if prog else 0
+
+    if payload.current_count is not None:
+        new_count = payload.current_count
+    else:
+        delta = payload.delta if payload.delta is not None else 1
+        new_count = current + delta
+
+    new_count = max(0, min(target_count, new_count))
+
+    if prog is None:
+        prog = QuestProgress(
+            campaign_id=campaign_id,
+            user_id=member.user_id,
+            quest_id=quest_id,
+            current_count=new_count,
+        )
+        db.add(prog)
+    else:
+        prog.current_count = new_count
+
+    await db.commit()
+    return QuestProgressOut(
+        quest_id=quest.id,
+        current_count=new_count,
+        target_count=target_count,
+        progress_unit=quest.progress_unit,
+        step_goal_mode=quest.step_goal_mode,  # type: ignore[arg-type]
+        is_ready_to_complete=new_count >= target_count,
+    )
+
+
 @router.post("/quests/{quest_id}/complete", response_model=QuestCompleteResponse)
 async def complete_quest(
     campaign_id: UUID,
@@ -435,6 +690,18 @@ async def complete_quest(
     member: CampaignMember = Depends(get_active_membership),
     db: AsyncSession = Depends(get_db),
 ):
+    campaign = await get_campaign_or_404(campaign_id, db)
+    if campaign.status == "PLANNED":
+        raise HTTPException(
+            status_code=400,
+            detail="Die Reise ist noch in Planung. Der Admin muss die Reise erst starten, bevor Quests abgeschlossen werden können.",
+        )
+    if campaign.status == "COMPLETED":
+        raise HTTPException(
+            status_code=400,
+            detail="Diese Reise ist bereits abgeschlossen.",
+        )
+
     q_res = await db.execute(
         select(Quest)
         .options(selectinload(Quest.assigned_types).selectinload(QuestAssignedType.quest_type))
@@ -443,6 +710,7 @@ async def complete_quest(
     quest = q_res.scalar_one_or_none()
     if not quest:
         raise HTTPException(status_code=404, detail="Quest nicht gefunden.")
+    await _ensure_quest_chapter_playable(db, quest)
 
     # Check if already completed by this player
     own_existing = await db.execute(
@@ -455,6 +723,30 @@ async def complete_quest(
     )
     if own_existing.scalar_one_or_none():
         raise HTTPException(status_code=409, detail="Du hast diese Quest bereits abgeschlossen.")
+
+    # Enforce step goal reached for step quests before completion
+    if quest.step_goal_mode is not None:
+        step_logs_res = await db.execute(
+            select(CampaignStepLog.steps).where(
+                CampaignStepLog.campaign_id == campaign_id,
+                CampaignStepLog.user_id == member.user_id,
+            )
+        )
+        step_values = [max(0, int(row[0] or 0)) for row in step_logs_res.all()]
+        achieved_steps = (
+            (max(step_values) if step_values else 0)
+            if quest.step_goal_mode == "daily"
+            else sum(step_values)
+        )
+        target_steps = max(1, int(quest.target_count or 1))
+        if achieved_steps < target_steps:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Schrittziel noch nicht erreicht ({achieved_steps:,} / {target_steps:,} Schritte). "
+                    "Bitte synchronisiere zuerst deine Schritte."
+                ).replace(",", "."),
+            )
 
     # Check First-Claim (First-to-Sync wins!)
     is_late_first_claim = False
@@ -508,6 +800,28 @@ async def complete_quest(
     )
     db.add(event)
 
+    # Sync QuestProgress to target_count for progress-bar quests
+    if (quest.target_count or 1) > 1:
+        prog_res = await db.execute(
+            select(QuestProgress).where(
+                QuestProgress.campaign_id == campaign_id,
+                QuestProgress.user_id == member.user_id,
+                QuestProgress.quest_id == quest.id,
+            )
+        )
+        prog = prog_res.scalar_one_or_none()
+        if prog is None:
+            db.add(
+                QuestProgress(
+                    campaign_id=campaign_id,
+                    user_id=member.user_id,
+                    quest_id=quest.id,
+                    current_count=quest.target_count,
+                )
+            )
+        else:
+            prog.current_count = quest.target_count
+
     # Update XP & Level + Random Loot with Replacement on Level-Up
     old_level = member.current_level
     member.total_xp += xp_awarded
@@ -531,6 +845,9 @@ async def complete_quest(
                     campaign_id=campaign_id,
                     user_id=member.user_id,
                     loot_id=drawn.id,
+                    template_key_snapshot=drawn.template_key,
+                    source_type="level_up",
+                    xp_cost_snapshot=0,
                     loot_title_snapshot=drawn.title,
                     loot_description_snapshot=drawn.description,
                     loot_icon_snapshot=drawn.icon,
@@ -563,6 +880,7 @@ async def complete_quest(
         .options(
             selectinload(FeedEvent.user),
             selectinload(FeedEvent.reactions),
+            selectinload(FeedEvent.chapter),
             selectinload(FeedEvent.quest)
             .selectinload(Quest.assigned_types)
             .selectinload(QuestAssignedType.quest_type),
@@ -580,7 +898,7 @@ async def complete_quest(
     if is_first_claim_winner:
         send_campaign_topic_push(
             campaign_id,
-            title=f"🔒 First-Claim gesichert!",
+            title="First-Claim gesichert!",
             body=f"{char_name} hat „{quest.title}“ zuerst abgeschlossen (+{xp_awarded} XP).",
             data={"type": "quest_completed", "campaign_id": str(campaign_id), "quest_id": str(quest.id)},
         )
@@ -615,6 +933,7 @@ async def update_my_completion(
         .options(
             selectinload(FeedEvent.user),
             selectinload(FeedEvent.reactions),
+            selectinload(FeedEvent.chapter),
             selectinload(FeedEvent.quest)
             .selectinload(Quest.assigned_types)
             .selectinload(QuestAssignedType.quest_type),
@@ -629,6 +948,8 @@ async def update_my_completion(
     event = ev_res.scalar_one_or_none()
     if not event:
         raise HTTPException(status_code=404, detail="Kein eigener Quest-Abschluss gefunden.")
+    if event.quest:
+        await _ensure_quest_chapter_playable(db, event.quest)
 
     if payload.note is not None:
         event.note = payload.note
@@ -669,8 +990,35 @@ async def undo_my_completion(
     if not event:
         raise HTTPException(status_code=404, detail="Kein eigener Quest-Abschluss gefunden.")
 
+    quest = await db.get(Quest, quest_id)
+    if quest:
+        await _ensure_quest_chapter_playable(db, quest)
+
     await db.delete(event)
     await db.flush()
+
+    # For progress-bar quests, step back to target_count - 1 so previous progress isn't lost
+    if quest and (quest.target_count or 1) > 1:
+        prog_res = await db.execute(
+            select(QuestProgress).where(
+                QuestProgress.campaign_id == campaign_id,
+                QuestProgress.user_id == member.user_id,
+                QuestProgress.quest_id == quest_id,
+            )
+        )
+        prog = prog_res.scalar_one_or_none()
+        target_step_back = max(0, quest.target_count - 1)
+        if prog is None:
+            db.add(
+                QuestProgress(
+                    campaign_id=campaign_id,
+                    user_id=member.user_id,
+                    quest_id=quest_id,
+                    current_count=target_step_back,
+                )
+            )
+        else:
+            prog.current_count = target_step_back
 
     # Recalculate total XP from all remaining quest_completed events
     xp_res = await db.execute(
@@ -680,7 +1028,8 @@ async def undo_my_completion(
             FeedEvent.event_type == "quest_completed",
         )
     )
-    new_xp = int(xp_res.scalar_one())
+    earned_xp = int(xp_res.scalar_one())
+    new_xp = max(0, earned_xp - member.xp_spent)
     tier, _ = get_level_info(new_xp)
     member.total_xp = new_xp
     member.current_level = tier.level

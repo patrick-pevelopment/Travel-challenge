@@ -121,7 +121,7 @@ export const CompleteQuestModal: React.FC<Props> = ({
       if (result.canceled || !result.assets?.[0]) return;
       const asset = result.assets[0];
 
-      // Client-side compression: max 1200px width/height, JPEG 75% (fast upload in Japan!)
+      // Client-side compression: max 1200px width/height, JPEG 75% (fast mobile upload)
       const resizeAction =
         asset.width && asset.height && Math.max(asset.width, asset.height) > 1200
           ? asset.width >= asset.height
@@ -225,6 +225,12 @@ export const CompleteQuestModal: React.FC<Props> = ({
               {mode === "edit" ? "Polaroid & Notiz bearbeiten" : "Quest abschließen"}
             </Text>
             <Text style={styles.questTitle}>{quest?.title}</Text>
+            {mode === "complete" && quest && (quest.target_count || 1) > 1 ? (
+              <Text style={styles.hint}>
+                🎯 Ziel erreicht: {quest.target_count} / {quest.target_count}
+                {quest.progress_unit ? ` ${quest.progress_unit}` : ""} – jetzt abschließen & XP sichern!
+              </Text>
+            ) : null}
 
             <View style={styles.photoRow}>
               <Pressable
@@ -232,14 +238,14 @@ export const CompleteQuestModal: React.FC<Props> = ({
                 onPress={() => pickImage(true)}
                 disabled={pickingImage || submitting}
               >
-                <Text style={styles.photoBtnText}>📸 Kamera</Text>
+                <Text style={styles.photoBtnText}>Kamera</Text>
               </Pressable>
               <Pressable
                 style={styles.photoBtn}
                 onPress={() => pickImage(false)}
                 disabled={pickingImage || submitting}
               >
-                <Text style={styles.photoBtnText}>🖼️ Galerie</Text>
+                <Text style={styles.photoBtnText}>Galerie</Text>
               </Pressable>
             </View>
 

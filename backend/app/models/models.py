@@ -33,9 +33,15 @@ class User(Base):
     display_name: Mapped[str] = mapped_column(String(120), nullable=False)
     avatar_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     google_sub: Mapped[Optional[str]] = mapped_column(String(255), unique=True, nullable=True)
+    default_class_id: Mapped[Optional[str]] = mapped_column(String(64), ForeignKey("player_classes.id"), nullable=True)
+    personal_loot_template_id: Mapped[Optional[str]] = mapped_column(
+        String(96), ForeignKey("loot_templates.id", ondelete="SET NULL"), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     devices: Mapped[list["UserDevice"]] = relationship(back_populates="user", cascade="all, delete-orphan")
+    default_class: Mapped[Optional["PlayerClass"]] = relationship()
+    personal_loot_template: Mapped[Optional["LootTemplate"]] = relationship()
 
 
 class UserDevice(Base):
@@ -91,19 +97,52 @@ class Campaign(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     title: Mapped[str] = mapped_column(String(160), nullable=False)
+    location: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     invite_code: Mapped[str] = mapped_column(String(6), unique=True, nullable=False, index=True)
-    status: Mapped[str] = mapped_column(String(16), nullable=False, default="ACTIVE")
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="PLANNED")
+    started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     created_by: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id"), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     __table_args__ = (
-        CheckConstraint("status IN ('ACTIVE', 'COMPLETED')", name="ck_campaigns_status"),
+        CheckConstraint("status IN ('PLANNED', 'ACTIVE', 'COMPLETED')", name="ck_campaigns_status"),
     )
 
     members: Mapped[list["CampaignMember"]] = relationship(back_populates="campaign", cascade="all, delete-orphan")
+    chapters: Mapped[list["CampaignChapter"]] = relationship(
+        back_populates="campaign",
+        cascade="all, delete-orphan",
+        order_by="CampaignChapter.order_index",
+    )
     quests: Mapped[list["Quest"]] = relationship(back_populates="campaign", cascade="all, delete-orphan")
     loot_items: Mapped[list["LootPoolItem"]] = relationship(back_populates="campaign", cascade="all, delete-orphan")
+
+
+class CampaignChapter(Base):
+    """Optional story chapters (stops/legs) for structuring a trip sequentially."""
+
+    __tablename__ = "campaign_chapters"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    campaign_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("campaigns.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    title: Mapped[str] = mapped_column(String(160), nullable=False)
+    location_ref: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    order_index: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="LOCKED")
+    started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    __table_args__ = (
+        CheckConstraint("status IN ('LOCKED', 'ACTIVE', 'COMPLETED')", name="ck_campaign_chapters_status"),
+    )
+
+    campaign: Mapped["Campaign"] = relationship(back_populates="chapters")
+    quests: Mapped[list["Quest"]] = relationship(back_populates="chapter")
 
 
 class CampaignMember(Base):
@@ -116,6 +155,7 @@ class CampaignMember(Base):
     class_id: Mapped[Optional[str]] = mapped_column(String(64), ForeignKey("player_classes.id"), nullable=True)
     character_name: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     total_xp: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    xp_spent: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     current_level: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
@@ -160,12 +200,19 @@ class QuestTemplate(Base):
     base_xp: Mapped[int] = mapped_column(Integer, nullable=False, default=100)
     max_claims: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     is_coop: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    target_count: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    progress_unit: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    step_goal_mode: Mapped[Optional[str]] = mapped_column(String(24), nullable=True)
     lat: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     lng: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     radius_m: Mapped[int] = mapped_column(Integer, nullable=False, default=250)
 
     __table_args__ = (
         CheckConstraint("scope IN ('general', 'country', 'city')", name="ck_quest_templates_scope"),
+        CheckConstraint(
+            "step_goal_mode IS NULL OR step_goal_mode IN ('daily', 'campaign_total')",
+            name="ck_quest_templates_step_goal_mode",
+        ),
     )
 
     package: Mapped["QuestPackage"] = relationship(back_populates="templates")
@@ -187,6 +234,9 @@ class Quest(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     campaign_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("campaigns.id", ondelete="CASCADE"), nullable=False, index=True)
+    chapter_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid, ForeignKey("campaign_chapters.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     template_key: Mapped[Optional[str]] = mapped_column(String(96), nullable=True)
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
@@ -195,6 +245,9 @@ class Quest(Base):
     base_xp: Mapped[int] = mapped_column(Integer, nullable=False, default=100)
     max_claims: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)  # 1 = First-Claim | NULL = Standard
     is_coop: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    target_count: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    progress_unit: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    step_goal_mode: Mapped[Optional[str]] = mapped_column(String(24), nullable=True)
     lat: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     lng: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     radius_m: Mapped[int] = mapped_column(Integer, nullable=False, default=250)
@@ -202,10 +255,15 @@ class Quest(Base):
 
     __table_args__ = (
         CheckConstraint("scope IN ('general', 'country', 'city')", name="ck_quests_scope"),
+        CheckConstraint(
+            "step_goal_mode IS NULL OR step_goal_mode IN ('daily', 'campaign_total')",
+            name="ck_quests_step_goal_mode",
+        ),
         UniqueConstraint("campaign_id", "template_key", name="uq_quests_campaign_template"),
     )
 
     campaign: Mapped["Campaign"] = relationship(back_populates="quests")
+    chapter: Mapped[Optional["CampaignChapter"]] = relationship(back_populates="quests")
     assigned_types: Mapped[list["QuestAssignedType"]] = relationship(back_populates="quest", cascade="all, delete-orphan")
 
 
@@ -228,6 +286,35 @@ class QuestPin(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class QuestProgress(Base):
+    __tablename__ = "quest_progress"
+
+    campaign_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("campaigns.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    quest_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("quests.id", ondelete="CASCADE"), primary_key=True)
+    current_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class CampaignStepLog(Base):
+    __tablename__ = "campaign_step_logs"
+
+    campaign_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("campaigns.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    step_date: Mapped[str] = mapped_column(String(10), primary_key=True)  # YYYY-MM-DD
+    steps: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    source: Mapped[str] = mapped_column(String(32), nullable=False, default="manual")
+    synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    __table_args__ = (
+        CheckConstraint("steps >= 0", name="ck_campaign_step_logs_steps"),
+        CheckConstraint(
+            "source IN ('health_connect', 'apple_health', 'pedometer', 'manual')",
+            name="ck_campaign_step_logs_source",
+        ),
+    )
+
+
 class FeedEvent(Base):
     __tablename__ = "feed_events"
 
@@ -235,6 +322,9 @@ class FeedEvent(Base):
     campaign_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("campaigns.id", ondelete="CASCADE"), nullable=False, index=True)
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     quest_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid, ForeignKey("quests.id", ondelete="SET NULL"), nullable=True, index=True)
+    chapter_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid, ForeignKey("campaign_chapters.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     event_type: Mapped[str] = mapped_column(String(32), nullable=False)
     xp_awarded: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     applied_perk_type: Mapped[Optional[str]] = mapped_column(String(64), ForeignKey("quest_types.id"), nullable=True)
@@ -249,13 +339,14 @@ class FeedEvent(Base):
 
     __table_args__ = (
         CheckConstraint(
-            "event_type IN ('quest_completed', 'level_up', 'loot_redeemed', 'member_joined')",
+            "event_type IN ('quest_completed', 'level_up', 'loot_redeemed', 'member_joined', 'chapter_completed')",
             name="ck_feed_events_type",
         ),
     )
 
     user: Mapped["User"] = relationship()
     quest: Mapped[Optional["Quest"]] = relationship()
+    chapter: Mapped[Optional["CampaignChapter"]] = relationship()
     reactions: Mapped[list["FeedReaction"]] = relationship(back_populates="event", cascade="all, delete-orphan")
 
 
@@ -270,14 +361,66 @@ class FeedReaction(Base):
     event: Mapped["FeedEvent"] = relationship(back_populates="reactions")
 
 
+class LootPackage(Base):
+    """Reusable loot packages (e.g. Allgemein, Japan, Tokio, Kyoto, ...) for duplicate-free imports."""
+
+    __tablename__ = "loot_packages"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    scope: Mapped[str] = mapped_column(String(16), nullable=False, default="general")
+    location_ref: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    icon: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+
+    __table_args__ = (
+        CheckConstraint("scope IN ('general', 'country', 'city', 'place')", name="ck_loot_packages_scope"),
+    )
+
+    templates: Mapped[list["LootTemplate"]] = relationship(back_populates="package", cascade="all, delete-orphan")
+
+
+class LootTemplate(Base):
+    """Global reusable Loot Catalog templates selectable in campaign setup and player profile."""
+
+    __tablename__ = "loot_templates"
+
+    id: Mapped[str] = mapped_column(String(96), primary_key=True)
+    package_id: Mapped[Optional[str]] = mapped_column(String(64), ForeignKey("loot_packages.id", ondelete="SET NULL"), nullable=True)
+    title: Mapped[str] = mapped_column(String(160), nullable=False)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    icon: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    category: Mapped[str] = mapped_column(String(32), nullable=False, default="genuss")
+    xp_cost: Mapped[int] = mapped_column(Integer, nullable=False, default=250)
+    scope: Mapped[str] = mapped_column(String(16), nullable=False, default="general")
+    location_ref: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+
+    __table_args__ = (
+        CheckConstraint("scope IN ('general', 'country', 'city', 'place')", name="ck_loot_templates_scope"),
+    )
+
+    package: Mapped[Optional["LootPackage"]] = relationship(back_populates="templates")
+
+
 class LootPoolItem(Base):
     __tablename__ = "loot_pool"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     campaign_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("campaigns.id", ondelete="CASCADE"), nullable=False, index=True)
+    chapter_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid, ForeignKey("campaign_chapters.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    template_key: Mapped[Optional[str]] = mapped_column(String(96), nullable=True)
     title: Mapped[str] = mapped_column(String(160), nullable=False)
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     icon: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    xp_cost: Mapped[int] = mapped_column(Integer, nullable=False, default=250)
+    scope: Mapped[str] = mapped_column(String(16), nullable=False, default="general")
+    location_ref: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+
+    __table_args__ = (
+        CheckConstraint("scope IN ('general', 'country', 'city', 'place')", name="ck_loot_pool_scope"),
+    )
 
     campaign: Mapped["Campaign"] = relationship(back_populates="loot_items")
 
@@ -289,6 +432,9 @@ class UserInventoryItem(Base):
     campaign_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("campaigns.id", ondelete="CASCADE"), nullable=False, index=True)
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     loot_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid, ForeignKey("loot_pool.id", ondelete="SET NULL"), nullable=True)
+    template_key_snapshot: Mapped[Optional[str]] = mapped_column(String(96), nullable=True)
+    source_type: Mapped[str] = mapped_column(String(32), nullable=False, default="level_up")
+    xp_cost_snapshot: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     loot_title_snapshot: Mapped[str] = mapped_column(String(160), nullable=False)
     loot_description_snapshot: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     loot_icon_snapshot: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)

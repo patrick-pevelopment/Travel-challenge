@@ -15,9 +15,9 @@ interface Props {
 const GEAR_EMOJI: Record<string, string> = {
   backpack: "🎒",
   compass: "🧭",
-  lantern: "🏮",
+  map: "🗺️",
   scroll: "📜",
-  torii: "⛩️",
+  globe: "🌍",
   shield: "🛡️",
   laurel: "🌿",
   crown: "👑",

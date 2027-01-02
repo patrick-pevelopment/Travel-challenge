@@ -200,7 +200,7 @@ export const PolaroidPreviewOverlay: React.FC<Props> = ({
                   {questTitle}
                 </Text>
               ) : null}
-              <Text style={styles.tapHint}>📷 Tippe auf das Foto zum Ändern</Text>
+              <Text style={styles.tapHint}>Tippe auf das Foto zum Ändern</Text>
             </View>
           </Pressable>
         </Animated.View>
@@ -244,7 +244,7 @@ export const PolaroidPreviewOverlay: React.FC<Props> = ({
                 }}
                 disabled={disabled}
               >
-                <Text style={styles.replaceOptionText}>📸 Neues Foto machen</Text>
+                <Text style={styles.replaceOptionText}>Neues Foto machen</Text>
               </Pressable>
 
               <Pressable
@@ -255,7 +255,7 @@ export const PolaroidPreviewOverlay: React.FC<Props> = ({
                 }}
                 disabled={disabled}
               >
-                <Text style={styles.replaceOptionText}>🖼️ Anderes Bild wählen</Text>
+                <Text style={styles.replaceOptionText}>Anderes Bild wählen</Text>
               </Pressable>
 
               <Pressable

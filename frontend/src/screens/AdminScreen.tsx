@@ -1,9 +1,11 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   Alert,
+  Modal,
   Pressable,
   ScrollView,
+  Share,
   StyleSheet,
   Switch,
   Text,
@@ -12,16 +14,35 @@ import {
 } from "react-native";
 import {
   addLootPoolItem,
+  buildInviteLinks,
+  completeChapterApi,
+  createChapter,
   createQuest,
   decideMember,
+  deleteChapter,
   deleteLootPoolItem,
   fetchCampaignDetail,
+  fetchCampaignLootPackages,
   fetchCampaignPackages,
+  fetchChapterRecap,
+  fetchLootCatalog,
   fetchLootPool,
   fetchQuestTypes,
+  importCampaignLootPackages,
   importCampaignPackages,
+  importLootPoolTemplates,
+  startCampaign,
 } from "../api/client";
+import { ChapterRecapModal } from "../components/ChapterRecapModal";
 import { theme } from "../theme";
+import type { ChapterOut, ChapterRecapOut, LootScope, StepGoalMode } from "../types/api";
+
+const LOOT_SCOPE_LABELS: Record<LootScope, string> = {
+  general: "🌍 Allgemein",
+  country: "🗺️ Land",
+  city: "🏙️ Stadt",
+  place: "📍 Ort",
+};
 
 interface Props {
   campaignId: string;
@@ -33,15 +54,40 @@ export const AdminScreen: React.FC<Props> = ({ campaignId }) => {
   // New Quest form
   const [qTitle, setQTitle] = useState("");
   const [qDesc, setQDesc] = useState("");
-  const [qLocation, setQLocation] = useState("Tokio");
+  const [qLocation, setQLocation] = useState("");
+  const [qChapterId, setQChapterId] = useState<string | null>(null);
   const [qXp, setQXp] = useState("120");
   const [isFirstClaim, setIsFirstClaim] = useState(false);
   const [isCoop, setIsCoop] = useState(false);
+  const [isProgressQuest, setIsProgressQuest] = useState(false);
+  const [qTargetCount, setQTargetCount] = useState("3");
+  const [qProgressUnit, setQProgressUnit] = useState("");
+  const [isStepQuest, setIsStepQuest] = useState(false);
+  const [qStepMode, setQStepMode] = useState<StepGoalMode>("daily");
+  const [qStepTarget, setQStepTarget] = useState("10000");
   const [selectedTypeIds, setSelectedTypeIds] = useState<string[]>(["foodie"]);
+
+  // Chapters management
+  const [newChapterTitle, setNewChapterTitle] = useState("");
+  const [newChapterLocation, setNewChapterLocation] = useState("");
+  const [savingChapter, setSavingChapter] = useState(false);
+  const [importTargetChapterId, setImportTargetChapterId] = useState<string | null>(null);
+  const [recapModalOpen, setRecapModalOpen] = useState(false);
+  const [recapData, setRecapData] = useState<ChapterRecapOut | null>(null);
+  const [recapLoading, setRecapLoading] = useState(false);
 
   // New Loot form
   const [lootTitle, setLootTitle] = useState("");
   const [lootDesc, setLootDesc] = useState("");
+  const [lootXpCost, setLootXpCost] = useState("250");
+  const [lootScope, setLootScope] = useState<LootScope>("general");
+  const [lootLocationRef, setLootLocationRef] = useState("");
+  const [lootCatalogOpen, setLootCatalogOpen] = useState(false);
+  const [lootCatalogScopeFilter, setLootCatalogScopeFilter] = useState<"all" | LootScope>("all");
+  const [lootCatalogSearch, setLootCatalogSearch] = useState("");
+  const [selectedCatalogIds, setSelectedCatalogIds] = useState<string[]>([]);
+  const [importingLoot, setImportingLoot] = useState(false);
+  const [startingTrip, setStartingTrip] = useState(false);
 
   const campaignQuery = useQuery({
     queryKey: ["campaign", campaignId],
@@ -51,9 +97,17 @@ export const AdminScreen: React.FC<Props> = ({ campaignId }) => {
     queryKey: ["campaign-packages", campaignId],
     queryFn: () => fetchCampaignPackages(campaignId),
   });
+  const lootPackagesQuery = useQuery({
+    queryKey: ["campaign-loot-packages", campaignId],
+    queryFn: () => fetchCampaignLootPackages(campaignId),
+  });
   const lootPoolQuery = useQuery({
     queryKey: ["loot-pool", campaignId],
     queryFn: () => fetchLootPool(campaignId),
+  });
+  const lootCatalogQuery = useQuery({
+    queryKey: ["rpg-loot-catalog"],
+    queryFn: () => fetchLootCatalog(),
   });
   const typesQuery = useQuery({
     queryKey: ["quest-types"],
@@ -61,6 +115,150 @@ export const AdminScreen: React.FC<Props> = ({ campaignId }) => {
   });
 
   const pendingMembers = (campaignQuery.data?.members || []).filter((m) => m.status === "PENDING");
+  const campaignStatus = campaignQuery.data?.status;
+  const chapters = useMemo(
+    () =>
+      [...(campaignQuery.data?.chapters || [])].sort((a, b) => a.order_index - b.order_index),
+    [campaignQuery.data?.chapters]
+  );
+  const assignableChapters = useMemo(
+    () => chapters.filter((c) => c.status !== "COMPLETED"),
+    [chapters]
+  );
+
+  const handleCreateChapter = async () => {
+    if (!newChapterTitle.trim()) {
+      Alert.alert("Hinweis", "Bitte gib einen Kapitel-Titel ein (z. B. Tokio).");
+      return;
+    }
+    setSavingChapter(true);
+    try {
+      await createChapter(campaignId, {
+        title: newChapterTitle.trim(),
+        location_ref: newChapterLocation.trim() || undefined,
+      });
+      setNewChapterTitle("");
+      setNewChapterLocation("");
+      await queryClient.invalidateQueries({ queryKey: ["campaign", campaignId] });
+    } catch (err: any) {
+      Alert.alert(
+        "Fehler",
+        err?.response?.data?.detail || "Kapitel konnte nicht angelegt werden."
+      );
+    } finally {
+      setSavingChapter(false);
+    }
+  };
+
+  const handleDeleteChapter = (chapter: ChapterOut) => {
+    Alert.alert(
+      `Kapitel „${chapter.title}“ löschen?`,
+      "Quests aus diesem Kapitel gehen nicht verloren, sondern werden automatisch zu reise-weiten Quests.",
+      [
+        { text: "Abbrechen", style: "cancel" },
+        {
+          text: "Löschen",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              await deleteChapter(campaignId, chapter.id);
+              if (qChapterId === chapter.id) setQChapterId(null);
+              if (importTargetChapterId === chapter.id) setImportTargetChapterId(null);
+              await Promise.all([
+                queryClient.invalidateQueries({ queryKey: ["campaign", campaignId] }),
+                queryClient.invalidateQueries({ queryKey: ["quests", campaignId] }),
+              ]);
+            } catch (err: any) {
+              Alert.alert(
+                "Fehler",
+                err?.response?.data?.detail || "Kapitel konnte nicht gelöscht werden."
+              );
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const handleCompleteChapter = (chapter: ChapterOut) => {
+    Alert.alert(
+      `Kapitel „${chapter.title}“ abschließen?`,
+      "Alle offenen Quests dieses Kapitels werden deaktiviert und können nicht mehr abgeschlossen werden. Das nächste Kapitel wird freigeschaltet.",
+      [
+        { text: "Abbrechen", style: "cancel" },
+        {
+          text: "Abschließen",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              const recap = await completeChapterApi(campaignId, chapter.id);
+              await Promise.all([
+                queryClient.invalidateQueries({ queryKey: ["campaign", campaignId] }),
+                queryClient.invalidateQueries({ queryKey: ["quests", campaignId] }),
+                queryClient.invalidateQueries({ queryKey: ["feed", campaignId] }),
+              ]);
+              setRecapData(recap);
+              setRecapModalOpen(true);
+            } catch (err: any) {
+              Alert.alert(
+                "Fehler",
+                err?.response?.data?.detail || "Kapitel konnte nicht abgeschlossen werden."
+              );
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const handleOpenChapterRecap = async (chapterId: string) => {
+    setRecapModalOpen(true);
+    setRecapLoading(true);
+    setRecapData(null);
+    try {
+      const recap = await fetchChapterRecap(campaignId, chapterId);
+      setRecapData(recap);
+    } catch (err: any) {
+      setRecapModalOpen(false);
+      Alert.alert(
+        "Fehler",
+        err?.response?.data?.detail || "Kapitel-Recap konnte nicht geladen werden."
+      );
+    } finally {
+      setRecapLoading(false);
+    }
+  };
+
+  const handleStartCampaign = () => {
+    Alert.alert(
+      "Reise jetzt starten?",
+      "Alle Spieler erhalten eine Benachrichtigung und können ab sofort Quests abschließen. Bis zum Abschluss ihrer ersten Quest können sie ihre Klasse noch kostenlos wechseln – danach kostet ein Wechsel 200 XP.",
+      [
+        { text: "Abbrechen", style: "cancel" },
+        {
+          text: "Reise starten",
+          onPress: async () => {
+            setStartingTrip(true);
+            try {
+              await startCampaign(campaignId);
+              await Promise.all([
+                queryClient.invalidateQueries({ queryKey: ["campaign", campaignId] }),
+                queryClient.invalidateQueries({ queryKey: ["campaigns"] }),
+              ]);
+              Alert.alert("Reise gestartet! 🚀", "Alle Spieler wurden benachrichtigt.");
+            } catch (err: any) {
+              Alert.alert(
+                "Fehler",
+                err?.response?.data?.detail || "Reise konnte nicht gestartet werden."
+              );
+            } finally {
+              setStartingTrip(false);
+            }
+          },
+        },
+      ]
+    );
+  };
 
   const handleDecision = async (userId: string, status: "ACTIVE" | "REJECTED") => {
     await decideMember(campaignId, userId, status);
@@ -71,14 +269,17 @@ export const AdminScreen: React.FC<Props> = ({ campaignId }) => {
   };
 
   const handleImportPackage = async (pkgId: string, pkgName: string) => {
-    const res = await importCampaignPackages(campaignId, [pkgId]);
+    const res = await importCampaignPackages(campaignId, [pkgId], importTargetChapterId);
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ["campaign-packages", campaignId] }),
+      queryClient.invalidateQueries({ queryKey: ["campaign", campaignId] }),
       queryClient.invalidateQueries({ queryKey: ["quests", campaignId] }),
     ]);
+    const targetName =
+      chapters.find((c) => c.id === importTargetChapterId)?.title || "Reise-weit";
     Alert.alert(
       `Paket „${pkgName}“ importiert`,
-      `${res.imported_count} neue Quests hinzugefügt (${res.skipped_duplicates} Duplikate übersprungen).`
+      `${res.imported_count} neue Quests (${targetName}) hinzugefügt (${res.skipped_duplicates} Duplikate übersprungen).`
     );
   };
 
@@ -87,19 +288,42 @@ export const AdminScreen: React.FC<Props> = ({ campaignId }) => {
       Alert.alert("Hinweis", "Bitte einen Quest-Titel eingeben.");
       return;
     }
+    const targetCount = isStepQuest
+      ? Math.max(100, parseInt(qStepTarget.replace(/[^\d]/g, ""), 10) || 10000)
+      : isProgressQuest
+        ? Math.max(2, parseInt(qTargetCount, 10) || 3)
+        : 1;
     await createQuest(campaignId, {
       title: qTitle.trim(),
       description: qDesc.trim() || undefined,
       scope: qLocation.trim() ? "city" : "general",
       location_ref: qLocation.trim() || "Allgemein",
+      chapter_id: qChapterId,
       base_xp: Math.max(10, parseInt(qXp, 10) || 100),
       max_claims: isFirstClaim ? 1 : null,
       is_coop: isCoop,
+      target_count: targetCount,
+      progress_unit: isStepQuest
+        ? "Schritte"
+        : isProgressQuest
+          ? qProgressUnit.trim() || undefined
+          : undefined,
+      step_goal_mode: isStepQuest ? qStepMode : null,
       type_ids: selectedTypeIds,
     });
     setQTitle("");
     setQDesc("");
-    await queryClient.invalidateQueries({ queryKey: ["quests", campaignId] });
+    setIsProgressQuest(false);
+    setQTargetCount("3");
+    setQProgressUnit("");
+    setIsStepQuest(false);
+    setQStepMode("daily");
+    setQStepTarget("10000");
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["quests", campaignId] }),
+      queryClient.invalidateQueries({ queryKey: ["campaign", campaignId] }),
+      queryClient.invalidateQueries({ queryKey: ["step-summary", campaignId] }),
+    ]);
     Alert.alert("Erstellt", "Neue Quest wurde hinzugefügt!");
   };
 
@@ -109,10 +333,81 @@ export const AdminScreen: React.FC<Props> = ({ campaignId }) => {
       title: lootTitle.trim(),
       description: lootDesc.trim() || undefined,
       icon: "🎁",
+      xp_cost: Math.max(10, parseInt(lootXpCost, 10) || 250),
+      scope: lootScope,
+      location_ref: lootLocationRef.trim() || (lootScope === "general" ? "Allgemein" : undefined),
     });
     setLootTitle("");
     setLootDesc("");
-    await queryClient.invalidateQueries({ queryKey: ["loot-pool", campaignId] });
+    setLootXpCost("250");
+    setLootScope("general");
+    setLootLocationRef("");
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["loot-pool", campaignId] }),
+      queryClient.invalidateQueries({ queryKey: ["loot-overview", campaignId] }),
+    ]);
+  };
+
+  const handleImportLootPackage = async (pkgId: string, pkgName: string) => {
+    const res = await importCampaignLootPackages(campaignId, [pkgId]);
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["campaign-loot-packages", campaignId] }),
+      queryClient.invalidateQueries({ queryKey: ["loot-pool", campaignId] }),
+      queryClient.invalidateQueries({ queryKey: ["loot-overview", campaignId] }),
+    ]);
+    Alert.alert(
+      `Loot-Paket „${pkgName}“ importiert`,
+      `${res.imported_count} neue Loots hinzugefügt (${res.skipped_duplicates} Duplikate übersprungen).`
+    );
+  };
+
+  const filteredLootCatalog = useMemo(() => {
+    const q = lootCatalogSearch.trim().toLowerCase();
+    return (lootCatalogQuery.data || []).filter((tpl) => {
+      if (lootCatalogScopeFilter !== "all" && tpl.scope !== lootCatalogScopeFilter) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        tpl.title.toLowerCase().includes(q) ||
+        (tpl.description || "").toLowerCase().includes(q) ||
+        (tpl.location_ref || "").toLowerCase().includes(q)
+      );
+    });
+  }, [lootCatalogQuery.data, lootCatalogScopeFilter, lootCatalogSearch]);
+
+  const existingLootTemplateKeys = new Set(
+    (lootPoolQuery.data || []).map((i) => i.template_key).filter(Boolean) as string[]
+  );
+
+  const toggleCatalogLoot = (id: string) => {
+    setSelectedCatalogIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const handleImportCatalogLoots = async () => {
+    if (selectedCatalogIds.length === 0) return;
+    setImportingLoot(true);
+    try {
+      const res = await importLootPoolTemplates(campaignId, selectedCatalogIds);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["loot-pool", campaignId] }),
+        queryClient.invalidateQueries({ queryKey: ["loot-overview", campaignId] }),
+      ]);
+      setSelectedCatalogIds([]);
+      setLootCatalogOpen(false);
+      Alert.alert(
+        "Loots hinzugefügt",
+        `${res.imported_count} neue Loots zum Reise-Pool hinzugefügt${
+          res.skipped_duplicates > 0 ? ` (${res.skipped_duplicates} bereits vorhanden)` : ""
+        }.`
+      );
+    } catch (err: any) {
+      Alert.alert("Fehler", err?.response?.data?.detail || "Import fehlgeschlagen.");
+    } finally {
+      setImportingLoot(false);
+    }
   };
 
   const toggleType = (id: string) => {
@@ -123,19 +418,179 @@ export const AdminScreen: React.FC<Props> = ({ campaignId }) => {
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+      {/* Campaign Lifecycle / Start Box */}
+      <View style={styles.card}>
+        <View style={styles.statusHeaderRow}>
+          <Text style={styles.cardTitle}>Reise-Status</Text>
+          <View
+            style={[
+              styles.statusBadge,
+              campaignStatus === "PLANNED"
+                ? styles.statusBadgePlanned
+                : campaignStatus === "COMPLETED"
+                  ? styles.statusBadgeCompleted
+                  : styles.statusBadgeActive,
+            ]}
+          >
+            <Text style={styles.statusBadgeText}>
+              {campaignStatus === "PLANNED"
+                ? "📝 In Planung"
+                : campaignStatus === "COMPLETED"
+                  ? "🏁 Abgeschlossen"
+                  : "🚀 Aktiv"}
+            </Text>
+          </View>
+        </View>
+        {campaignStatus === "PLANNED" ? (
+          <>
+            <Text style={styles.hint}>
+              Solange die Reise in Planung ist, können Spieler ihre Klasse frei wählen und noch
+              keine Quests abschließen. Starte die Reise, sobald es losgeht!
+            </Text>
+            <Pressable
+              style={[styles.startBtn, startingTrip && { opacity: 0.65 }]}
+              onPress={handleStartCampaign}
+              disabled={startingTrip}
+            >
+              <Text style={styles.btnText}>
+                {startingTrip ? "Starte Reise..." : "🚀 Reise jetzt starten"}
+              </Text>
+            </Pressable>
+          </>
+        ) : campaignStatus === "ACTIVE" ? (
+          <Text style={styles.hint}>
+            Die Reise läuft! Spieler können bis zum Abschluss ihrer ersten Quest noch kostenlos die
+            Klasse wechseln – danach kostet ein Wechsel 200 XP.
+          </Text>
+        ) : (
+          <Text style={styles.hint}>Diese Reise wurde abgeschlossen.</Text>
+        )}
+      </View>
+
+      {/* Story Chapters */}
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>📖 Story-Kapitel (Stationen)</Text>
+        <Text style={styles.hint}>
+          Optional: Teile eure Rundreise in sequentielle Kapitel (z. B. Tokio → Kyoto → Osaka).
+          Wird ein Kapitel abgeschlossen, werden dessen Quests deaktiviert, das nächste Kapitel
+          startet und es gibt ein Kapitel-Recap mit Gruppen-Leaderboard.
+        </Text>
+
+        {chapters.length === 0 ? (
+          <Text style={styles.hint}>Noch keine Kapitel angelegt – alle Quests sind reise-weit aktiv.</Text>
+        ) : (
+          chapters.map((ch) => {
+            const statusLabel =
+              ch.status === "COMPLETED"
+                ? "✓ Abgeschlossen"
+                : ch.status === "ACTIVE"
+                  ? "▶ Aktiv"
+                  : "🔒 Gesperrt";
+            return (
+              <View key={ch.id} style={styles.chapterAdminRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.bold}>
+                    {ch.order_index + 1}. {ch.title}
+                    {ch.location_ref ? ` (${ch.location_ref})` : ""}
+                  </Text>
+                  <Text style={styles.hint}>
+                    {statusLabel} · {ch.quest_count} Quest{ch.quest_count === 1 ? "" : "s"}
+                  </Text>
+                </View>
+                <View style={styles.chapterAdminActions}>
+                  {ch.status !== "LOCKED" && (
+                    <Pressable
+                      style={styles.chapterSmallBtn}
+                      onPress={() => handleOpenChapterRecap(ch.id)}
+                    >
+                      <Text style={styles.chapterSmallBtnText}>🏆</Text>
+                    </Pressable>
+                  )}
+                  {ch.status === "ACTIVE" && campaignStatus === "ACTIVE" && (
+                    <Pressable
+                      style={styles.chapterCompleteBtn}
+                      onPress={() => handleCompleteChapter(ch)}
+                    >
+                      <Text style={styles.btnText}>🏁 Beenden</Text>
+                    </Pressable>
+                  )}
+                  {ch.status !== "COMPLETED" && (
+                    <Pressable
+                      style={styles.rejectBtn}
+                      onPress={() => handleDeleteChapter(ch)}
+                    >
+                      <Text style={styles.btnText}>✕</Text>
+                    </Pressable>
+                  )}
+                </View>
+              </View>
+            );
+          })
+        )}
+
+        {campaignStatus !== "COMPLETED" && (
+          <View style={styles.chapterAddBox}>
+            <View style={styles.rowGap}>
+              <TextInput
+                style={[styles.input, { flex: 1 }]}
+                placeholder="Kapitel-Name (z. B. Tokio)"
+                value={newChapterTitle}
+                onChangeText={setNewChapterTitle}
+              />
+              <TextInput
+                style={[styles.input, { flex: 1 }]}
+                placeholder="Ort (optional)"
+                value={newChapterLocation}
+                onChangeText={setNewChapterLocation}
+              />
+            </View>
+            <Pressable
+              style={[styles.primaryBtn, savingChapter && { opacity: 0.6 }]}
+              disabled={savingChapter}
+              onPress={handleCreateChapter}
+            >
+              <Text style={styles.btnText}>
+                {savingChapter ? "Speichere…" : "＋ Kapitel hinzufügen"}
+              </Text>
+            </Pressable>
+          </View>
+        )}
+      </View>
+
       {/* Invite Code Box */}
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>🔑 Einladungscode teilen</Text>
+        <Text style={styles.cardTitle}>Einladungscode & Link teilen</Text>
         <Text style={styles.inviteCode}>{campaignQuery.data?.invite_code}</Text>
+        {campaignQuery.data?.invite_code && (
+          <Pressable
+            style={styles.shareLinkBtn}
+            onPress={() => {
+              const c = campaignQuery.data;
+              if (!c) return;
+              const links = buildInviteLinks(c.invite_code);
+              const locSuffix = c.location ? ` (${c.location})` : "";
+              Share.share({
+                title: `Einladung: ${c.title}`,
+                message:
+                  `🗺️ Komm in meine Reise-Challenge „${c.title}“${locSuffix} bei Travel Quest RPG!\n\n` +
+                  `Direkt beitreten:\n${links.webUrl}\n\n` +
+                  `Oder Code in der App eingeben: ${links.code}`,
+                url: links.webUrl,
+              }).catch(() => {});
+            }}
+          >
+            <Text style={styles.btnText}>📤 Einladungslink teilen</Text>
+          </Pressable>
+        )}
         <Text style={styles.hint}>
-          Neue Spieler geben diesen Code ein und erscheinen unten zur Freigabe.
+          Neue Spieler öffnen den Link oder geben diesen Code ein und erscheinen unten zur Freigabe.
         </Text>
       </View>
 
       {/* Pending Approvals */}
       <View style={styles.card}>
         <Text style={styles.cardTitle}>
-          ⏳ Beitrittsanfragen ({pendingMembers.length})
+          Beitrittsanfragen ({pendingMembers.length})
         </Text>
         {pendingMembers.length === 0 ? (
           <Text style={styles.hint}>Aktuell keine offenen Anfragen.</Text>
@@ -165,15 +620,39 @@ export const AdminScreen: React.FC<Props> = ({ campaignId }) => {
 
       {/* Duplicate-free Quest Packages */}
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>📦 Quest-Pakete nachladen</Text>
+        <Text style={styles.cardTitle}>Quest-Pakete nachladen</Text>
+        {assignableChapters.length > 0 && (
+          <View style={styles.chapterTargetWrap}>
+            <Text style={styles.hint}>Ziel-Kapitel für Import:</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+              <Pressable
+                style={[styles.typeChip, importTargetChapterId === null && styles.typeChipActive]}
+                onPress={() => setImportTargetChapterId(null)}
+              >
+                <Text style={[styles.typeChipText, importTargetChapterId === null && { color: "#FFF" }]}>
+                  🌍 Reise-weit
+                </Text>
+              </Pressable>
+              {assignableChapters.map((ch) => (
+                <Pressable
+                  key={ch.id}
+                  style={[styles.typeChip, importTargetChapterId === ch.id && styles.typeChipActive]}
+                  onPress={() => setImportTargetChapterId(ch.id)}
+                >
+                  <Text style={[styles.typeChipText, importTargetChapterId === ch.id && { color: "#FFF" }]}>
+                    {ch.order_index + 1}. {ch.title}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          </View>
+        )}
         {(packagesQuery.data || []).map((pkg) => {
           const fullyImported = pkg.already_imported_count >= pkg.quest_count;
           return (
             <View key={pkg.id} style={styles.pkgRow}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.bold}>
-                  {pkg.icon} {pkg.name}
-                </Text>
+                <Text style={styles.bold}>{pkg.name}</Text>
                 <Text style={styles.hint}>
                   {pkg.already_imported_count}/{pkg.quest_count} Quests importiert
                 </Text>
@@ -192,7 +671,7 @@ export const AdminScreen: React.FC<Props> = ({ campaignId }) => {
 
       {/* Create Quest */}
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>➕ Neue Quest anlegen</Text>
+        <Text style={styles.cardTitle}>Neue Quest anlegen</Text>
         <TextInput
           style={styles.input}
           placeholder="Quest-Titel"
@@ -208,7 +687,7 @@ export const AdminScreen: React.FC<Props> = ({ campaignId }) => {
         <View style={styles.rowGap}>
           <TextInput
             style={[styles.input, { flex: 1 }]}
-            placeholder="Ort (z. B. Tokio)"
+            placeholder="Ort (optional, z. B. Altstadt)"
             value={qLocation}
             onChangeText={setQLocation}
           />
@@ -222,13 +701,127 @@ export const AdminScreen: React.FC<Props> = ({ campaignId }) => {
         </View>
 
         <View style={styles.switchRow}>
-          <Text style={styles.bold}>⚡ First-Claim (nur 1× abschließbar)</Text>
+          <Text style={styles.bold}>First-Claim (nur 1× abschließbar)</Text>
           <Switch value={isFirstClaim} onValueChange={setIsFirstClaim} />
         </View>
         <View style={styles.switchRow}>
-          <Text style={styles.bold}>🤝 Co-op Boss-Quest</Text>
+          <Text style={styles.bold}>Co-op Boss-Quest</Text>
           <Switch value={isCoop} onValueChange={setIsCoop} />
         </View>
+        <View style={styles.switchRow}>
+          <Text style={styles.bold}>Fortschritts-Quest (Zähler)</Text>
+          <Switch
+            value={isProgressQuest}
+            onValueChange={(val) => {
+              setIsProgressQuest(val);
+              if (val) setIsStepQuest(false);
+            }}
+          />
+        </View>
+        {isProgressQuest ? (
+          <View style={styles.rowGap}>
+            <TextInput
+              style={[styles.input, { width: 100 }]}
+              placeholder="Ziel (z. B. 5)"
+              keyboardType="numeric"
+              value={qTargetCount}
+              onChangeText={setQTargetCount}
+            />
+            <TextInput
+              style={[styles.input, { flex: 1 }]}
+              placeholder="Einheit (optional, z. B. Gerichte, Mal)"
+              value={qProgressUnit}
+              onChangeText={setQProgressUnit}
+            />
+          </View>
+        ) : null}
+
+        <View style={styles.switchRow}>
+          <Text style={styles.bold}>👟 Schritt-Quest (Health / Schritte)</Text>
+          <Switch
+            value={isStepQuest}
+            onValueChange={(val) => {
+              setIsStepQuest(val);
+              if (val) setIsProgressQuest(false);
+            }}
+          />
+        </View>
+        {isStepQuest ? (
+          <View style={styles.stepConfigBox}>
+            <View style={styles.stepModeRow}>
+              <Pressable
+                style={[styles.typeChip, qStepMode === "daily" && styles.typeChipActive]}
+                onPress={() => setQStepMode("daily")}
+              >
+                <Text style={[styles.typeChipText, qStepMode === "daily" && { color: "#FFF" }]}>
+                  Tagesziel
+                </Text>
+              </Pressable>
+              <Pressable
+                style={[styles.typeChip, qStepMode === "campaign_total" && styles.typeChipActive]}
+                onPress={() => setQStepMode("campaign_total")}
+              >
+                <Text
+                  style={[
+                    styles.typeChipText,
+                    qStepMode === "campaign_total" && { color: "#FFF" },
+                  ]}
+                >
+                  Reise-Gesamtziel
+                </Text>
+              </Pressable>
+            </View>
+            <TextInput
+              style={styles.input}
+              placeholder="Schrittziel (z. B. 10000)"
+              keyboardType="numeric"
+              value={qStepTarget}
+              onChangeText={setQStepTarget}
+            />
+            <View style={styles.stepPresetRow}>
+              {["5000", "10000", "15000", "25000", "50000"].map((preset) => (
+                <Pressable
+                  key={preset}
+                  style={[styles.typeChip, qStepTarget === preset && styles.typeChipActive]}
+                  onPress={() => setQStepTarget(preset)}
+                >
+                  <Text
+                    style={[styles.typeChipText, qStepTarget === preset && { color: "#FFF" }]}
+                  >
+                    {parseInt(preset, 10).toLocaleString("de-DE")}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+        ) : null}
+
+        {assignableChapters.length > 0 && (
+          <View style={styles.chapterTargetWrap}>
+            <Text style={styles.hint}>Kapitel zuordnen:</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+              <Pressable
+                style={[styles.typeChip, qChapterId === null && styles.typeChipActive]}
+                onPress={() => setQChapterId(null)}
+              >
+                <Text style={[styles.typeChipText, qChapterId === null && { color: "#FFF" }]}>
+                  🌍 Reise-weit
+                </Text>
+              </Pressable>
+              {assignableChapters.map((ch) => (
+                <Pressable
+                  key={ch.id}
+                  style={[styles.typeChip, qChapterId === ch.id && styles.typeChipActive]}
+                  onPress={() => setQChapterId(ch.id)}
+                >
+                  <Text style={[styles.typeChipText, qChapterId === ch.id && { color: "#FFF" }]}>
+                    {ch.order_index + 1}. {ch.title}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          </View>
+        )}
 
         <View style={styles.typesWrap}>
           {(typesQuery.data || []).map((t) => {
@@ -240,7 +833,7 @@ export const AdminScreen: React.FC<Props> = ({ campaignId }) => {
                 style={[styles.typeChip, active && styles.typeChipActive]}
               >
                 <Text style={[styles.typeChipText, active && { color: "#FFF" }]}>
-                  {t.icon} {t.name}
+                  {t.name}
                 </Text>
               </Pressable>
             );
@@ -254,29 +847,100 @@ export const AdminScreen: React.FC<Props> = ({ campaignId }) => {
 
       {/* Loot Pool */}
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>🎁 Belohnungspool (Loot)</Text>
-        {(lootPoolQuery.data || []).map((item) => (
-          <View key={item.id} style={styles.pkgRow}>
-            <Text style={{ flex: 1, color: theme.colors.ink, fontWeight: "700" }}>
-              {item.icon || "🎁"} {item.title}
-            </Text>
-            <Pressable
-              onPress={async () => {
-                await deleteLootPoolItem(campaignId, item.id);
-                await queryClient.invalidateQueries({ queryKey: ["loot-pool", campaignId] });
-              }}
-            >
-              <Text style={{ color: theme.colors.danger, fontWeight: "700" }}>Entfernen</Text>
-            </Pressable>
-          </View>
-        ))}
+        <View style={styles.statusHeaderRow}>
+          <Text style={styles.cardTitle}>Belohnungspool (Loot)</Text>
+          <Pressable
+            style={styles.importBtn}
+            onPress={() => {
+              setSelectedCatalogIds([]);
+              setLootCatalogScopeFilter("all");
+              setLootCatalogSearch("");
+              setLootCatalogOpen(true);
+            }}
+          >
+            <Text style={styles.btnText}>＋ Aus Katalog</Text>
+          </Pressable>
+        </View>
+        {(lootPoolQuery.data || []).length === 0 ? (
+          <Text style={styles.hint}>
+            Noch keine Loots im Reise-Pool. Wähle Vorlagen aus dem Loot-Katalog oder lege eigene
+            Belohnungen an.
+          </Text>
+        ) : (
+          (lootPoolQuery.data || []).map((item) => (
+            <View key={item.id} style={styles.pkgRow}>
+              <Text style={{ fontSize: 20 }}>{item.icon || "🎁"}</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: theme.colors.ink, fontWeight: "700" }}>{item.title}</Text>
+                <Text style={styles.hint}>
+                  {item.xp_cost} XP · {item.location_ref || LOOT_SCOPE_LABELS[item.scope || "general"]}
+                </Text>
+              </View>
+              <Pressable
+                onPress={async () => {
+                  await deleteLootPoolItem(campaignId, item.id);
+                  await Promise.all([
+                    queryClient.invalidateQueries({ queryKey: ["campaign-loot-packages", campaignId] }),
+                    queryClient.invalidateQueries({ queryKey: ["loot-pool", campaignId] }),
+                    queryClient.invalidateQueries({ queryKey: ["loot-overview", campaignId] }),
+                  ]);
+                }}
+              >
+                <Text style={{ color: theme.colors.danger, fontWeight: "700" }}>Entfernen</Text>
+              </Pressable>
+            </View>
+          ))
+        )}
 
-        <TextInput
-          style={styles.input}
-          placeholder="Neue Belohnung (z. B. Ramen-Joker)"
-          value={lootTitle}
-          onChangeText={setLootTitle}
-        />
+        <Text style={[styles.hint, { marginTop: 4, fontWeight: "700" }]}>
+          Eigene Belohnung anlegen
+        </Text>
+        <View style={styles.rowGap}>
+          <TextInput
+            style={[styles.input, { flex: 1 }]}
+            placeholder="Neue Belohnung (z. B. Dessert-Joker)"
+            value={lootTitle}
+            onChangeText={setLootTitle}
+          />
+          <TextInput
+            style={[styles.input, { width: 90 }]}
+            placeholder="XP"
+            keyboardType="numeric"
+            value={lootXpCost}
+            onChangeText={setLootXpCost}
+          />
+        </View>
+
+        <View style={styles.typesWrap}>
+          {(["general", "country", "city", "place"] as LootScope[]).map((sc) => {
+            const active = lootScope === sc;
+            return (
+              <Pressable
+                key={sc}
+                onPress={() => setLootScope(sc)}
+                style={[styles.typeChip, active && styles.typeChipActive]}
+              >
+                <Text style={[styles.typeChipText, active && { color: "#FFF" }]}>
+                  {LOOT_SCOPE_LABELS[sc]}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        {lootScope !== "general" && (
+          <TextInput
+            style={styles.input}
+            placeholder={
+              lootScope === "country"
+                ? "Land (z. B. Japan)"
+                : lootScope === "city"
+                  ? "Stadt (z. B. Tokio)"
+                  : "Ort / Spot (z. B. Akihabara)"
+            }
+            value={lootLocationRef}
+            onChangeText={setLootLocationRef}
+          />
+        )}
         <TextInput
           style={styles.input}
           placeholder="Beschreibung (optional)"
@@ -287,6 +951,137 @@ export const AdminScreen: React.FC<Props> = ({ campaignId }) => {
           <Text style={styles.btnText}>Zum Pool hinzufügen</Text>
         </Pressable>
       </View>
+
+      {/* Duplicate-free Loot Packages */}
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>Loot-Pakete nachladen</Text>
+        {(lootPackagesQuery.data || []).map((pkg) => {
+          const fullyImported = pkg.already_imported_count >= pkg.loot_count;
+          return (
+            <View key={pkg.id} style={styles.pkgRow}>
+              <Text style={{ fontSize: 20 }}>{pkg.icon || "🎁"}</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.bold}>{pkg.name}</Text>
+                <Text style={styles.hint}>
+                  {pkg.already_imported_count}/{pkg.loot_count} Loots importiert
+                </Text>
+              </View>
+              <Pressable
+                style={[styles.importBtn, fullyImported && styles.importBtnDone]}
+                disabled={fullyImported}
+                onPress={() => handleImportLootPackage(pkg.id, pkg.name)}
+              >
+                <Text style={styles.btnText}>{fullyImported ? "Geladen" : "Import"}</Text>
+              </Pressable>
+            </View>
+          );
+        })}
+      </View>
+
+      {/* Loot Catalog Import Modal */}
+      <Modal
+        visible={lootCatalogOpen}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setLootCatalogOpen(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalSheet}>
+            <View style={styles.statusHeaderRow}>
+              <Text style={styles.cardTitle}>🎁 Loot-Katalog ({filteredLootCatalog.length})</Text>
+              <Pressable onPress={() => setLootCatalogOpen(false)}>
+                <Text style={{ fontWeight: "800", color: theme.colors.inkMuted }}>Schließen</Text>
+              </Pressable>
+            </View>
+            <TextInput
+              style={styles.input}
+              placeholder="🔍 Nach Titel, Beschreibung oder Ort suchen..."
+              value={lootCatalogSearch}
+              onChangeText={setLootCatalogSearch}
+            />
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+              {(["all", "general", "country", "city", "place"] as const).map((sc) => {
+                const active = lootCatalogScopeFilter === sc;
+                return (
+                  <Pressable
+                    key={sc}
+                    onPress={() => setLootCatalogScopeFilter(sc)}
+                    style={[styles.typeChip, active && styles.typeChipActive]}
+                  >
+                    <Text style={[styles.typeChipText, active && { color: "#FFF" }]}>
+                      {sc === "all" ? "Alle" : LOOT_SCOPE_LABELS[sc]}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+            <ScrollView style={{ maxHeight: 360 }} contentContainerStyle={{ gap: 8 }}>
+              {filteredLootCatalog.map((tpl) => {
+                const alreadyInPool = existingLootTemplateKeys.has(tpl.id);
+                const selected = selectedCatalogIds.includes(tpl.id);
+                return (
+                  <Pressable
+                    key={tpl.id}
+                    disabled={alreadyInPool}
+                    onPress={() => toggleCatalogLoot(tpl.id)}
+                    style={[
+                      styles.catalogRow,
+                      selected && styles.catalogRowSelected,
+                      alreadyInPool && styles.catalogRowExisting,
+                    ]}
+                  >
+                    <Text style={{ fontSize: 22 }}>{tpl.icon || "🎁"}</Text>
+                    <View style={{ flex: 1 }}>
+                      <View style={styles.statusHeaderRow}>
+                        <Text style={styles.bold}>{tpl.title}</Text>
+                        <Text style={styles.catalogXp}>{tpl.xp_cost} XP</Text>
+                      </View>
+                      <Text style={styles.hint}>
+                        {LOOT_SCOPE_LABELS[tpl.scope || "general"]}
+                        {tpl.location_ref && tpl.scope !== "general" ? ` · ${tpl.location_ref}` : ""}
+                      </Text>
+                      {!!tpl.description && (
+                        <Text style={styles.hint} numberOfLines={2}>
+                          {tpl.description}
+                        </Text>
+                      )}
+                    </View>
+                    {alreadyInPool ? (
+                      <Text style={styles.catalogAddedTag}>✓ Im Pool</Text>
+                    ) : selected ? (
+                      <Text style={styles.catalogSelectedTag}>✓</Text>
+                    ) : null}
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+            <Pressable
+              style={[
+                styles.primaryBtn,
+                (selectedCatalogIds.length === 0 || importingLoot) && { opacity: 0.5 },
+              ]}
+              disabled={selectedCatalogIds.length === 0 || importingLoot}
+              onPress={handleImportCatalogLoots}
+            >
+              <Text style={styles.btnText}>
+                {importingLoot
+                  ? "Füge hinzu..."
+                  : `${selectedCatalogIds.length} ${
+                      selectedCatalogIds.length === 1 ? "Loot" : "Loots"
+                    } hinzufügen`}
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+
+      <ChapterRecapModal
+        visible={recapModalOpen}
+        recap={recapData}
+        loading={recapLoading}
+        currentUserId={campaignQuery.data?.my_membership.user_id || null}
+        onClose={() => setRecapModalOpen(false)}
+      />
     </ScrollView>
   );
 };
@@ -303,6 +1098,27 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   cardTitle: { fontSize: 16, fontWeight: "900", color: theme.colors.ink },
+  statusHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  statusBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: theme.radius.pill,
+  },
+  statusBadgePlanned: { backgroundColor: theme.colors.goldSoft },
+  statusBadgeActive: { backgroundColor: theme.colors.accentSoft },
+  statusBadgeCompleted: { backgroundColor: theme.colors.surfaceAlt },
+  statusBadgeText: { fontSize: 12, fontWeight: "800", color: theme.colors.ink },
+  startBtn: {
+    backgroundColor: theme.colors.accent,
+    paddingVertical: 12,
+    borderRadius: theme.radius.pill,
+    alignItems: "center",
+  },
   inviteCode: {
     fontSize: 28,
     fontWeight: "900",
@@ -359,6 +1175,16 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   typesWrap: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  stepConfigBox: {
+    backgroundColor: theme.colors.bg,
+    borderRadius: theme.radius.sm,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    gap: 8,
+  },
+  stepModeRow: { flexDirection: "row", gap: 8 },
+  stepPresetRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   typeChip: {
     backgroundColor: theme.colors.surfaceAlt,
     paddingHorizontal: 10,
@@ -373,5 +1199,94 @@ const styles = StyleSheet.create({
     borderRadius: theme.radius.pill,
     alignItems: "center",
   },
+  shareLinkBtn: {
+    backgroundColor: theme.colors.accent,
+    paddingVertical: 11,
+    borderRadius: theme.radius.pill,
+    alignItems: "center",
+  },
   btnText: { color: "#FFFFFF", fontWeight: "800", fontSize: 13 },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(24, 34, 47, 0.55)",
+    justifyContent: "flex-end",
+  },
+  modalSheet: {
+    backgroundColor: theme.colors.surface,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 20,
+    gap: 12,
+  },
+  catalogRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    padding: 10,
+    borderRadius: theme.radius.md,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.bg,
+  },
+  catalogRowSelected: {
+    borderColor: theme.colors.accent,
+    backgroundColor: theme.colors.accentSoft,
+  },
+  catalogRowExisting: {
+    opacity: 0.65,
+  },
+  catalogXp: {
+    fontSize: 12,
+    fontWeight: "800",
+    color: theme.colors.gold,
+  },
+  catalogAddedTag: {
+    fontSize: 11,
+    fontWeight: "800",
+    color: theme.colors.inkMuted,
+  },
+  catalogSelectedTag: {
+    fontSize: 16,
+    fontWeight: "900",
+    color: theme.colors.accent,
+  },
+  chapterAdminRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: theme.colors.border,
+  },
+  chapterAdminActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  chapterSmallBtn: {
+    backgroundColor: theme.colors.surfaceAlt,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+    borderRadius: theme.radius.sm,
+  },
+  chapterSmallBtnText: {
+    fontSize: 13,
+    fontWeight: "800",
+  },
+  chapterCompleteBtn: {
+    backgroundColor: theme.colors.primary,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: theme.radius.sm,
+  },
+  chapterAddBox: {
+    marginTop: 8,
+    gap: 8,
+  },
+  chapterTargetWrap: {
+    gap: 6,
+    marginBottom: 4,
+  },
 });

@@ -4,20 +4,64 @@ import type {
   CampaignDetailOut,
   CampaignMemberOut,
   CampaignSummaryOut,
+  ChapterOut,
+  ChapterRecapOut,
   FeedEventOut,
   InventoryItemOut,
+  LootOverviewOut,
+  LootPackageOut,
   LootPoolItemOut,
+  LootPurchaseResponse,
+  LootScope,
+  LootTemplateOut,
   PlayerClassOut,
   QuestCompleteResponse,
   QuestOut,
   QuestPackageOut,
+  QuestProgressOut,
   QuestTypeOut,
   ReactionSummaryOut,
+  StepDayEntryIn,
+  StepGoalMode,
+  StepSummaryOut,
+  StepSyncResponse,
   UserOut,
 } from "../types/api";
 
 export const API_BASE_URL =
   process.env.EXPO_PUBLIC_API_URL?.replace(/\/$/, "") || "http://10.0.2.2:8000/api/v1";
+
+export const APP_SCHEME = "travelquest";
+
+export function getPublicWebBaseUrl(): string {
+  return API_BASE_URL.replace(/\/api\/v1$/i, "");
+}
+
+export function buildInviteLinks(inviteCode: string): {
+  code: string;
+  webUrl: string;
+  appUrl: string;
+} {
+  const code = inviteCode.trim().toUpperCase();
+  return {
+    code,
+    webUrl: `${getPublicWebBaseUrl()}/join/${code}`,
+    appUrl: `${APP_SCHEME}://join/${code}`,
+  };
+}
+
+export function extractInviteCodeFromUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  const pathMatch = url.match(/(?:^|\/)join\/([A-Za-z0-9]{6})(?:[/?#]|$)/i);
+  if (pathMatch?.[1]) {
+    return pathMatch[1].toUpperCase();
+  }
+  const queryMatch = url.match(/[?&](?:invite|code)=([A-Za-z0-9]{6})(?:&|#|$)/i);
+  if (queryMatch?.[1]) {
+    return queryMatch[1].toUpperCase();
+  }
+  return null;
+}
 
 export const api = axios.create({
   baseURL: API_BASE_URL,
@@ -56,6 +100,16 @@ export async function fetchMe(): Promise<UserOut> {
   return data;
 }
 
+export async function updateMyUserProfile(payload: {
+  display_name?: string;
+  default_class_id?: string;
+  personal_loot_template_id?: string;
+  clear_personal_loot?: boolean;
+}): Promise<UserOut> {
+  const { data } = await api.patch<UserOut>("/auth/me", payload);
+  return data;
+}
+
 export async function registerFcmDevice(fcmToken: string, platform: "android" | "ios" | "web" = "android") {
   await api.post("/auth/devices", { fcm_token: fcmToken, platform });
 }
@@ -76,6 +130,27 @@ export async function fetchAllPackages(): Promise<QuestPackageOut[]> {
   return data;
 }
 
+export async function fetchLootCatalog(): Promise<LootTemplateOut[]> {
+  const { data } = await api.get<LootTemplateOut[]>("/rpg/loot-catalog");
+  return data;
+}
+
+export async function fetchFilteredLootCatalog(params?: {
+  scope?: LootScope;
+  location_ref?: string;
+  package_id?: string;
+  category?: string;
+  search?: string;
+}): Promise<LootTemplateOut[]> {
+  const { data } = await api.get<LootTemplateOut[]>("/rpg/loot-catalog", { params });
+  return data;
+}
+
+export async function fetchAllLootPackages(): Promise<LootPackageOut[]> {
+  const { data } = await api.get<LootPackageOut[]>("/rpg/loot-packages");
+  return data;
+}
+
 // ---------- Campaigns ----------
 export async function fetchMyCampaigns(): Promise<CampaignSummaryOut[]> {
   const { data } = await api.get<CampaignSummaryOut[]>("/campaigns");
@@ -84,11 +159,22 @@ export async function fetchMyCampaigns(): Promise<CampaignSummaryOut[]> {
 
 export async function createCampaign(payload: {
   title: string;
+  location?: string;
   description?: string;
   character_name?: string;
   class_id?: string;
   import_package_ids?: string[];
+  import_template_ids?: string[];
+  import_loot_package_ids?: string[];
+  import_loot_template_ids?: string[];
   seed_default_loot?: boolean;
+  chapters?: {
+    title: string;
+    location_ref?: string;
+    description?: string;
+    import_package_ids?: string[];
+    import_template_ids?: string[];
+  }[];
 }): Promise<CampaignDetailOut> {
   const { data } = await api.post<CampaignDetailOut>("/campaigns", payload);
   return data;
@@ -124,8 +210,83 @@ export async function removeMember(campaignId: string, userId: string): Promise<
   await api.delete(`/campaigns/${campaignId}/members/${userId}`);
 }
 
+export async function startCampaign(campaignId: string): Promise<CampaignDetailOut> {
+  const { data } = await api.post<CampaignDetailOut>(`/campaigns/${campaignId}/start`);
+  return data;
+}
+
+export async function updateMyCampaignProfile(
+  campaignId: string,
+  payload: { character_name?: string; class_id?: string }
+): Promise<CampaignMemberOut> {
+  const { data } = await api.patch<CampaignMemberOut>(`/campaigns/${campaignId}/me`, payload);
+  return data;
+}
+
 export async function completeCampaign(campaignId: string): Promise<CampaignDetailOut> {
   const { data } = await api.post<CampaignDetailOut>(`/campaigns/${campaignId}/complete`);
+  return data;
+}
+
+// ---------- Chapters ----------
+export async function fetchChapters(campaignId: string): Promise<ChapterOut[]> {
+  const { data } = await api.get<ChapterOut[]>(`/campaigns/${campaignId}/chapters`);
+  return data;
+}
+
+export async function createChapter(
+  campaignId: string,
+  payload: {
+    title: string;
+    location_ref?: string;
+    description?: string;
+    order_index?: number;
+    import_package_ids?: string[];
+    import_template_ids?: string[];
+  }
+): Promise<ChapterOut> {
+  const { data } = await api.post<ChapterOut>(`/campaigns/${campaignId}/chapters`, payload);
+  return data;
+}
+
+export async function updateChapter(
+  campaignId: string,
+  chapterId: string,
+  payload: {
+    title?: string;
+    location_ref?: string;
+    description?: string;
+    order_index?: number;
+  }
+): Promise<ChapterOut> {
+  const { data } = await api.patch<ChapterOut>(
+    `/campaigns/${campaignId}/chapters/${chapterId}`,
+    payload
+  );
+  return data;
+}
+
+export async function deleteChapter(campaignId: string, chapterId: string): Promise<void> {
+  await api.delete(`/campaigns/${campaignId}/chapters/${chapterId}`);
+}
+
+export async function completeChapterApi(
+  campaignId: string,
+  chapterId: string
+): Promise<ChapterRecapOut> {
+  const { data } = await api.post<ChapterRecapOut>(
+    `/campaigns/${campaignId}/chapters/${chapterId}/complete`
+  );
+  return data;
+}
+
+export async function fetchChapterRecap(
+  campaignId: string,
+  chapterId: string
+): Promise<ChapterRecapOut> {
+  const { data } = await api.get<ChapterRecapOut>(
+    `/campaigns/${campaignId}/chapters/${chapterId}/recap`
+  );
   return data;
 }
 
@@ -135,6 +296,7 @@ export async function fetchQuests(
   params?: {
     scope?: string;
     location_ref?: string;
+    chapter_id?: string;
     type_id?: string;
     include_completed?: boolean;
     pinned_only?: boolean;
@@ -150,10 +312,14 @@ export async function fetchCampaignPackages(campaignId: string): Promise<QuestPa
   return data;
 }
 
-export async function importCampaignPackages(campaignId: string, packageIds: string[]) {
+export async function importCampaignPackages(
+  campaignId: string,
+  packageIds: string[],
+  chapterId?: string | null
+) {
   const { data } = await api.post<{ imported_count: number; skipped_duplicates: number }>(
     `/campaigns/${campaignId}/packages/import`,
-    { package_ids: packageIds }
+    { package_ids: packageIds, chapter_id: chapterId ?? null }
   );
   return data;
 }
@@ -165,9 +331,13 @@ export async function createQuest(
     description?: string;
     scope: "general" | "country" | "city";
     location_ref?: string;
+    chapter_id?: string | null;
     base_xp: number;
     max_claims?: number | null;
     is_coop: boolean;
+    target_count?: number;
+    progress_unit?: string;
+    step_goal_mode?: StepGoalMode | null;
     type_ids: string[];
   }
 ): Promise<QuestOut> {
@@ -259,6 +429,40 @@ export async function undoCompletionApi(campaignId: string, questId: string): Pr
   await api.delete(`/campaigns/${campaignId}/quests/${questId}/completion`);
 }
 
+export async function updateQuestProgressApi(
+  campaignId: string,
+  questId: string,
+  payload: { delta?: number; current_count?: number }
+): Promise<QuestProgressOut> {
+  const { data } = await api.post<QuestProgressOut>(
+    `/campaigns/${campaignId}/quests/${questId}/progress`,
+    payload
+  );
+  return data;
+}
+
+// ---------- Steps ----------
+export async function fetchStepSummary(
+  campaignId: string,
+  todayDate?: string
+): Promise<StepSummaryOut> {
+  const { data } = await api.get<StepSummaryOut>(`/campaigns/${campaignId}/steps/summary`, {
+    params: todayDate ? { today_date: todayDate } : undefined,
+  });
+  return data;
+}
+
+export async function syncStepsApi(
+  campaignId: string,
+  payload: { entries: StepDayEntryIn[]; today_date?: string }
+): Promise<StepSyncResponse> {
+  const { data } = await api.post<StepSyncResponse>(
+    `/campaigns/${campaignId}/steps/sync`,
+    payload
+  );
+  return data;
+}
+
 // ---------- Feed ----------
 export async function fetchFeed(campaignId: string): Promise<FeedEventOut[]> {
   const { data } = await api.get<FeedEventOut[]>(`/campaigns/${campaignId}/feed`);
@@ -278,21 +482,76 @@ export async function toggleReactionApi(
 }
 
 // ---------- Loot ----------
-export async function fetchLootPool(campaignId: string): Promise<LootPoolItemOut[]> {
-  const { data } = await api.get<LootPoolItemOut[]>(`/campaigns/${campaignId}/loot/pool`);
+export async function fetchCampaignLootPackages(campaignId: string): Promise<LootPackageOut[]> {
+  const { data } = await api.get<LootPackageOut[]>(`/campaigns/${campaignId}/loot/packages`);
+  return data;
+}
+
+export async function importCampaignLootPackages(
+  campaignId: string,
+  packageIds: string[]
+): Promise<{ imported_count: number; skipped_duplicates: number }> {
+  const { data } = await api.post<{ imported_count: number; skipped_duplicates: number }>(
+    `/campaigns/${campaignId}/loot/packages/import`,
+    { package_ids: packageIds }
+  );
+  return data;
+}
+
+export async function fetchLootPool(
+  campaignId: string,
+  params?: { scope?: LootScope; location_ref?: string; search?: string }
+): Promise<LootPoolItemOut[]> {
+  const { data } = await api.get<LootPoolItemOut[]>(`/campaigns/${campaignId}/loot/pool`, {
+    params,
+  });
   return data;
 }
 
 export async function addLootPoolItem(
   campaignId: string,
-  payload: { title: string; description?: string; icon?: string }
+  payload: {
+    title: string;
+    description?: string;
+    icon?: string;
+    xp_cost?: number;
+    scope?: LootScope;
+    location_ref?: string;
+  }
 ): Promise<LootPoolItemOut> {
   const { data } = await api.post<LootPoolItemOut>(`/campaigns/${campaignId}/loot/pool`, payload);
   return data;
 }
 
+export async function importLootPoolTemplates(
+  campaignId: string,
+  templateIds: string[]
+): Promise<{ imported_count: number; skipped_duplicates: number }> {
+  const { data } = await api.post<{ imported_count: number; skipped_duplicates: number }>(
+    `/campaigns/${campaignId}/loot/pool/import`,
+    { template_ids: templateIds }
+  );
+  return data;
+}
+
 export async function deleteLootPoolItem(campaignId: string, lootId: string): Promise<void> {
   await api.delete(`/campaigns/${campaignId}/loot/pool/${lootId}`);
+}
+
+export async function fetchLootOverview(campaignId: string): Promise<LootOverviewOut> {
+  const { data } = await api.get<LootOverviewOut>(`/campaigns/${campaignId}/loot/overview`);
+  return data;
+}
+
+export async function purchaseLoot(
+  campaignId: string,
+  payload: { source: "campaign_pool" | "personal_profile"; loot_pool_id?: string }
+): Promise<LootPurchaseResponse> {
+  const { data } = await api.post<LootPurchaseResponse>(
+    `/campaigns/${campaignId}/loot/purchase`,
+    payload
+  );
+  return data;
 }
 
 export async function fetchMyInventory(campaignId: string): Promise<InventoryItemOut[]> {

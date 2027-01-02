@@ -1,19 +1,22 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import React from "react";
+import React, { useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from "react-native";
-import { fetchFeed, toggleReactionApi } from "../api/client";
+import { fetchChapterRecap, fetchFeed, toggleReactionApi } from "../api/client";
+import { ChapterRecapModal } from "../components/ChapterRecapModal";
 import { PolaroidCard } from "../components/PolaroidCard";
 import { getCachedJson, setCachedJson } from "../offline/db";
 import { flushSyncQueue } from "../offline/syncManager";
+import { useAppStore } from "../store/useAppStore";
 import { theme } from "../theme";
-import type { FeedEventOut } from "../types/api";
+import type { ChapterRecapOut, FeedEventOut } from "../types/api";
 
 interface Props {
   campaignId: string;
@@ -21,6 +24,28 @@ interface Props {
 
 export const FeedScreen: React.FC<Props> = ({ campaignId }) => {
   const queryClient = useQueryClient();
+  const currentUserId = useAppStore((s) => s.user?.id || null);
+  const [recapModalOpen, setRecapModalOpen] = useState(false);
+  const [recapData, setRecapData] = useState<ChapterRecapOut | null>(null);
+  const [recapLoading, setRecapLoading] = useState(false);
+
+  const handleOpenChapterRecap = async (chapterId: string) => {
+    setRecapModalOpen(true);
+    setRecapLoading(true);
+    setRecapData(null);
+    try {
+      const data = await fetchChapterRecap(campaignId, chapterId);
+      setRecapData(data);
+    } catch (err: any) {
+      setRecapModalOpen(false);
+      Alert.alert(
+        "Hinweis",
+        err?.response?.data?.detail || "Kapitel-Recap konnte nicht geladen werden."
+      );
+    } finally {
+      setRecapLoading(false);
+    }
+  };
 
   const feedQuery = useQuery({
     queryKey: ["feed", campaignId],
@@ -63,10 +88,10 @@ export const FeedScreen: React.FC<Props> = ({ campaignId }) => {
         <ActivityIndicator style={{ marginTop: 36 }} color={theme.colors.primary} />
       ) : (feedQuery.data || []).length === 0 ? (
         <View style={styles.empty}>
-          <Text style={styles.emptyIcon}>📸</Text>
-          <Text style={styles.emptyTitle}>Noch keine Polaroids im Feed</Text>
+          <Text style={styles.emptyIcon}>📰</Text>
+          <Text style={styles.emptyTitle}>Noch keine Neuigkeiten im Reise-Feed</Text>
           <Text style={styles.emptyDesc}>
-            Schließe deine erste Quest ab – mit oder ohne Foto – um das gemeinsame Reise-Tagebuch zu füllen!
+            Hier erscheinen alle Gruppen-News zur Reise – abgeschlossene Quests, Polaroids, Level-Ups und eingelöster Loot.
           </Text>
         </View>
       ) : (
@@ -75,9 +100,18 @@ export const FeedScreen: React.FC<Props> = ({ campaignId }) => {
             key={ev.id}
             event={ev}
             onToggleReaction={handleToggleReaction}
+            onOpenChapterRecap={handleOpenChapterRecap}
           />
         ))
       )}
+
+      <ChapterRecapModal
+        visible={recapModalOpen}
+        recap={recapData}
+        loading={recapLoading}
+        currentUserId={currentUserId}
+        onClose={() => setRecapModalOpen(false)}
+      />
     </ScrollView>
   );
 };

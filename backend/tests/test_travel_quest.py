@@ -141,6 +141,14 @@ async def test_highest_perk_wins_first_claim_offline_and_levelup_loot(client):
     assert q["potential_perk_multiplier"] == 1.2
     assert q["potential_xp_for_me"] == 420
 
+    # Start campaign so quests can be completed
+    start_resp = await client.post(
+        f"/api/v1/campaigns/{cid}/start",
+        headers=admin["headers"],
+    )
+    assert start_resp.status_code == 200
+    assert start_resp.json()["status"] == "ACTIVE"
+
     # Admin completes first -> wins First-Claim, reaches Level 2, gets 1 random loot!
     comp1 = await client.post(
         f"/api/v1/campaigns/{cid}/quests/{qid}/complete",
@@ -258,3 +266,1017 @@ async def test_polaroid_upload_and_compression(client):
     assert data["width"] == 1200
     assert data["height"] == 800
     assert data["polaroid_url"].endswith(".jpg")
+
+
+@pytest.mark.asyncio
+async def test_profile_default_class_campaign_planning_and_xp_class_change(client):
+    admin = await _dev_login(client, "class-admin@example.com", "Admin")
+    player = await _dev_login(client, "class-player@example.com", "Spieler")
+
+    # 1. Set default class in user profile
+    prof_admin = await client.patch(
+        "/api/v1/auth/me",
+        headers=admin["headers"],
+        json={"default_class_id": "story_bard"},
+    )
+    assert prof_admin.status_code == 200, prof_admin.text
+    assert prof_admin.json()["default_class_id"] == "story_bard"
+    assert prof_admin.json()["default_class_name"] == "Reise-Barde"
+
+    prof_player = await client.patch(
+        "/api/v1/auth/me",
+        headers=player["headers"],
+        json={"default_class_id": "foodie_alchemist"},
+    )
+    assert prof_player.status_code == 200
+    assert prof_player.json()["default_class_id"] == "foodie_alchemist"
+
+    # 2. Admin creates campaign without specifying class_id -> defaults to profile class (story_bard)
+    c_resp = await client.post(
+        "/api/v1/campaigns",
+        headers=admin["headers"],
+        json={"title": "Klassen-Test", "import_package_ids": [], "seed_default_loot": True},
+    )
+    assert c_resp.status_code == 201, c_resp.text
+    campaign = c_resp.json()
+    cid = campaign["id"]
+    assert campaign["status"] == "PLANNED"
+    assert campaign["my_membership"]["class_id"] == "story_bard"
+    assert campaign["my_membership"]["can_change_class_free"] is True
+
+    # 3. Player joins WITH explicit class override -> overrides profile default for this trip
+    j_resp = await client.post(
+        "/api/v1/campaigns/join",
+        headers=player["headers"],
+        json={"invite_code": campaign["invite_code"], "class_id": "alley_scout"},
+    )
+    assert j_resp.status_code == 200
+    await client.post(
+        f"/api/v1/campaigns/{cid}/members/{player['user']['id']}/decision",
+        headers=admin["headers"],
+        json={"status": "ACTIVE"},
+    )
+
+    detail_player = (await client.get(f"/api/v1/campaigns/{cid}", headers=player["headers"])).json()
+    assert detail_player["my_membership"]["class_id"] == "alley_scout"
+    assert detail_player["my_membership"]["can_change_class_free"] is True
+
+    # 4. Create two quests; completing while PLANNED is blocked
+    q_small = (
+        await client.post(
+            f"/api/v1/campaigns/{cid}/quests",
+            headers=admin["headers"],
+            json={"title": "Kleine Quest", "scope": "general", "base_xp": 100, "type_ids": ["culture"]},
+        )
+    ).json()
+    q_big = (
+        await client.post(
+            f"/api/v1/campaigns/{cid}/quests",
+            headers=admin["headers"],
+            json={"title": "Große Quest", "scope": "general", "base_xp": 350, "type_ids": ["adventure"]},
+        )
+    ).json()
+
+    blocked_complete = await client.post(
+        f"/api/v1/campaigns/{cid}/quests/{q_small['id']}/complete",
+        headers=player["headers"],
+        json={},
+    )
+    assert blocked_complete.status_code == 400
+
+    # 5. Free class change while PLANNED
+    free_planned = await client.patch(
+        f"/api/v1/campaigns/{cid}/me",
+        headers=player["headers"],
+        json={"class_id": "foodie_alchemist"},
+    )
+    assert free_planned.status_code == 200
+    assert free_planned.json()["class_id"] == "foodie_alchemist"
+    assert free_planned.json()["total_xp"] == 0
+
+    # 6. Admin starts the campaign -> ACTIVE
+    start_resp = await client.post(f"/api/v1/campaigns/{cid}/start", headers=admin["headers"])
+    assert start_resp.status_code == 200
+    assert start_resp.json()["status"] == "ACTIVE"
+    assert start_resp.json()["started_at"] is not None
+
+    # 7. Free class change AFTER start, BEFORE first completed quest
+    free_before_quest = await client.patch(
+        f"/api/v1/campaigns/{cid}/me",
+        headers=player["headers"],
+        json={"class_id": "map_ranger"},
+    )
+    assert free_before_quest.status_code == 200
+    assert free_before_quest.json()["class_id"] == "map_ranger"
+    assert free_before_quest.json()["can_change_class_free"] is True
+
+    # 8. Player completes small quest (100 XP) -> free class change is now locked; < 200 XP fails
+    c1 = await client.post(
+        f"/api/v1/campaigns/{cid}/quests/{q_small['id']}/complete",
+        headers=player["headers"],
+        json={},
+    )
+    assert c1.status_code == 200
+    assert c1.json()["new_total_xp"] == 100
+
+    too_poor = await client.patch(
+        f"/api/v1/campaigns/{cid}/me",
+        headers=player["headers"],
+        json={"class_id": "story_bard"},
+    )
+    assert too_poor.status_code == 400
+    assert "200 XP" in too_poor.json()["detail"]
+
+    # 9. Player completes big quest (+420 XP as map_ranger -> 520 XP total, Level 2, 1 loot)
+    c2 = await client.post(
+        f"/api/v1/campaigns/{cid}/quests/{q_big['id']}/complete",
+        headers=player["headers"],
+        json={},
+    )
+    assert c2.status_code == 200
+    assert c2.json()["new_total_xp"] == 520
+    assert c2.json()["new_level"] == 2
+    assert len(c2.json()["awarded_loot"]) == 1
+
+    # 10. Player pays 200 XP to switch to story_bard -> 320 XP (Level 1), loot preserved!
+    paid_switch = await client.patch(
+        f"/api/v1/campaigns/{cid}/me",
+        headers=player["headers"],
+        json={"class_id": "story_bard"},
+    )
+    assert paid_switch.status_code == 200, paid_switch.text
+    assert paid_switch.json()["class_id"] == "story_bard"
+    assert paid_switch.json()["total_xp"] == 320
+    assert paid_switch.json()["current_level"] == 1
+    assert paid_switch.json()["can_change_class_free"] is False
+
+    inv = (await client.get(f"/api/v1/campaigns/{cid}/loot/inventory", headers=player["headers"])).json()
+    assert len(inv) == 1
+
+    # 11. Undoing small quest keeps the 200 XP spent deducted (420 - 200 = 220 XP)
+    undo = await client.delete(
+        f"/api/v1/campaigns/{cid}/quests/{q_small['id']}/completion",
+        headers=player["headers"],
+    )
+    assert undo.status_code == 200
+    assert undo.json()["new_total_xp"] == 220
+
+
+@pytest.mark.asyncio
+async def test_campaign_wizard_store_templates_and_deeplink(client):
+    admin = await _dev_login(client, "wizard@example.com", "Wizard Admin")
+
+    # 1. Quest Store packages include nested templates and quest types
+    pkg_resp = await client.get("/api/v1/rpg/packages")
+    assert pkg_resp.status_code == 200
+    pkgs = pkg_resp.json()
+    assert len(pkgs) > 0
+    templates = [t for p in pkgs for t in p.get("templates", [])]
+    assert len(templates) >= 2
+    selected_ids = [templates[0]["id"], templates[1]["id"]]
+
+    # 2. Create campaign with location and specific template IDs (no class_id -> default)
+    create_resp = await client.post(
+        "/api/v1/campaigns",
+        headers=admin["headers"],
+        json={
+            "title": "Kyoto Sommer",
+            "location": "Kyoto",
+            "import_template_ids": selected_ids,
+            "seed_default_loot": True,
+        },
+    )
+    assert create_resp.status_code == 201, create_resp.text
+    camp = create_resp.json()
+    assert camp["location"] == "Kyoto"
+    assert camp["my_membership"]["class_id"] == "map_ranger"
+    code = camp["invite_code"]
+
+    # 3. Only the 2 selected templates were imported
+    quests_resp = await client.get(
+        f"/api/v1/campaigns/{camp['id']}/quests",
+        headers=admin["headers"],
+    )
+    assert quests_resp.status_code == 200
+    quests = quests_resp.json()
+    assert len(quests) == 2
+    assert {q["template_key"] for q in quests} == set(selected_ids)
+
+    # 4. Shareable web deep link landing page redirects to app scheme and displays code
+    join_page = await client.get(f"/join/{code}")
+    assert join_page.status_code == 200
+    assert "Kyoto Sommer" in join_page.text
+    assert "Kyoto" in join_page.text
+    assert f"travelquest://join/{code}" in join_page.text
+    assert code in join_page.text
+
+
+@pytest.mark.asyncio
+async def test_loot_catalog_personal_profile_loot_and_repeatable_xp_purchase(client):
+    admin = await _dev_login(client, "loot-admin@example.com", "Loot Admin")
+
+    # 1. Fetch global Loot Catalog
+    cat_resp = await client.get("/api/v1/rpg/loot-catalog")
+    assert cat_resp.status_code == 200, cat_resp.text
+    catalog = cat_resp.json()
+    assert len(catalog) >= 10
+    coffee = next(i for i in catalog if i["id"] == "loot_coffee_dessert")
+    taxi = next(i for i in catalog if i["id"] == "loot_taxi_upgrade")
+    snack = next(i for i in catalog if i["id"] == "loot_snack_free")
+    assert coffee["xp_cost"] == 150
+    assert taxi["xp_cost"] == 400
+
+    # 2. Player picks 1 personal loot in their profile from the same catalog
+    prof_resp = await client.patch(
+        "/api/v1/auth/me",
+        headers=admin["headers"],
+        json={"personal_loot_template_id": "loot_coffee_dessert"},
+    )
+    assert prof_resp.status_code == 200, prof_resp.text
+    assert prof_resp.json()["personal_loot_template_id"] == "loot_coffee_dessert"
+    assert prof_resp.json()["personal_loot"]["title"] == coffee["title"]
+
+    # 3. Create campaign with explicit catalog loot selection (taxi + snack)
+    c_resp = await client.post(
+        "/api/v1/campaigns",
+        headers=admin["headers"],
+        json={
+            "title": "Loot Test Reise",
+            "import_package_ids": [],
+            "import_loot_template_ids": ["loot_snack_free", "loot_taxi_upgrade"],
+            "seed_default_loot": False,
+        },
+    )
+    assert c_resp.status_code == 201, c_resp.text
+    cid = c_resp.json()["id"]
+
+    pool = (await client.get(f"/api/v1/campaigns/{cid}/loot/pool", headers=admin["headers"])).json()
+    assert {p["template_key"] for p in pool} == {"loot_snack_free", "loot_taxi_upgrade"}
+    snack_pool = next(p for p in pool if p["template_key"] == "loot_snack_free")
+    taxi_pool = next(p for p in pool if p["template_key"] == "loot_taxi_upgrade")
+
+    # 4. Duplicate-free import of additional catalog loots into campaign pool
+    imp = await client.post(
+        f"/api/v1/campaigns/{cid}/loot/pool/import",
+        headers=admin["headers"],
+        json={"template_ids": ["loot_snack_free", "loot_window_seat"]},
+    )
+    assert imp.status_code == 200
+    assert imp.json() == {"imported_count": 1, "skipped_duplicates": 1}
+
+    # 5. Start campaign and earn 550 XP via a quest
+    await client.post(f"/api/v1/campaigns/{cid}/start", headers=admin["headers"])
+    q = (
+        await client.post(
+            f"/api/v1/campaigns/{cid}/quests",
+            headers=admin["headers"],
+            json={"title": "Große Etappe", "scope": "general", "base_xp": 550, "type_ids": []},
+        )
+    ).json()
+    comp = await client.post(
+        f"/api/v1/campaigns/{cid}/quests/{q['id']}/complete",
+        headers=admin["headers"],
+        json={},
+    )
+    assert comp.status_code == 200
+    assert comp.json()["new_total_xp"] == 550
+
+    # 6. Check overview: personal loot + campaign pool loots, affordability accurate
+    ov1 = (await client.get(f"/api/v1/campaigns/{cid}/loot/overview", headers=admin["headers"])).json()
+    assert ov1["available_xp"] == 550
+    personal_entry = next(x for x in ov1["available_loots"] if x["source"] == "personal_profile")
+    assert personal_entry["template_key"] == "loot_coffee_dessert"
+    assert personal_entry["can_afford"] is True
+    assert personal_entry["missing_xp"] == 0
+
+    # 7. Buy personal profile loot TWICE (2 * 150 = 300 XP -> 250 XP left)
+    p1 = await client.post(
+        f"/api/v1/campaigns/{cid}/loot/purchase",
+        headers=admin["headers"],
+        json={"source": "personal_profile"},
+    )
+    assert p1.status_code == 201, p1.text
+    assert p1.json()["new_total_xp"] == 400
+    assert p1.json()["item"]["source_type"] == "personal_profile"
+    assert p1.json()["item"]["xp_cost_snapshot"] == 150
+
+    p2 = await client.post(
+        f"/api/v1/campaigns/{cid}/loot/purchase",
+        headers=admin["headers"],
+        json={"source": "personal_profile"},
+    )
+    assert p2.status_code == 201, p2.text
+    assert p2.json()["new_total_xp"] == 250
+
+    # 8. Now taxi (400 XP) is unaffordable (grayed out in UI, blocked in API), while snack (200 XP) is affordable
+    ov2 = (await client.get(f"/api/v1/campaigns/{cid}/loot/overview", headers=admin["headers"])).json()
+    taxi_entry = next(x for x in ov2["available_loots"] if x["loot_pool_id"] == taxi_pool["id"])
+    assert taxi_entry["can_afford"] is False
+    assert taxi_entry["missing_xp"] == 150
+
+    too_expensive = await client.post(
+        f"/api/v1/campaigns/{cid}/loot/purchase",
+        headers=admin["headers"],
+        json={"source": "campaign_pool", "loot_pool_id": taxi_pool["id"]},
+    )
+    assert too_expensive.status_code == 400
+
+    # Buy snack from campaign pool (200 XP -> 50 XP left)
+    p3 = await client.post(
+        f"/api/v1/campaigns/{cid}/loot/purchase",
+        headers=admin["headers"],
+        json={"source": "campaign_pool", "loot_pool_id": snack_pool["id"]},
+    )
+    assert p3.status_code == 201
+    assert p3.json()["new_total_xp"] == 50
+
+    # 9. Redeem one personal loot and verify overview counts (acquired_count=2, redeemed_count=1)
+    red = await client.post(
+        f"/api/v1/campaigns/{cid}/loot/inventory/{p1.json()['item']['id']}/redeem",
+        headers=admin["headers"],
+    )
+    assert red.status_code == 200
+    assert red.json()["is_redeemed"] is True
+
+    ov3 = (await client.get(f"/api/v1/campaigns/{cid}/loot/overview", headers=admin["headers"])).json()
+    personal_after = next(x for x in ov3["available_loots"] if x["source"] == "personal_profile")
+    assert personal_after["acquired_count"] == 2
+    assert personal_after["redeemed_count"] == 1
+    assert personal_after["can_afford"] is False
+    assert personal_after["missing_xp"] == 100
+    assert any(i["is_redeemed"] for i in ov3["inventory"])
+
+    # 10. Clear personal loot from profile
+    clear_resp = await client.patch(
+        "/api/v1/auth/me",
+        headers=admin["headers"],
+        json={"clear_personal_loot": True},
+    )
+    assert clear_resp.status_code == 200
+    assert clear_resp.json()["personal_loot_template_id"] is None
+    assert clear_resp.json()["personal_loot"] is None
+
+
+@pytest.mark.asyncio
+async def test_loot_catalog_50_generic_20_japan_and_location_scopes(client):
+    admin = await _dev_login(client, "loot-scope-admin@example.com", "Scope Admin")
+
+    # 1. Global catalog contains 50 generic + 20 Japan-specific loots = 70 total
+    all_cat = (await client.get("/api/v1/rpg/loot-catalog")).json()
+    assert len(all_cat) == 70
+
+    general_loots = (await client.get("/api/v1/rpg/loot-catalog", params={"scope": "general"})).json()
+    assert len(general_loots) == 50
+
+    japan_pkg_ids = {"japan", "tokyo", "kyoto", "osaka", "nara", "hakone"}
+    japan_loots = [item for item in all_cat if item["package_id"] in japan_pkg_ids]
+    assert len(japan_loots) == 20
+
+    # All 4 scopes (general, country, city, place) are represented
+    scopes_present = {item["scope"] for item in all_cat}
+    assert scopes_present == {"general", "country", "city", "place"}
+
+    # Location & search filters work
+    akihabara = (
+        await client.get(
+            "/api/v1/rpg/loot-catalog",
+            params={"scope": "place", "location_ref": "Akihabara"},
+        )
+    ).json()
+    assert len(akihabara) == 1
+    assert akihabara[0]["id"] == "loot_tyo_akihabara_arcade"
+
+    # 2. Loot packages endpoint mirrors quest packages
+    pkgs = (await client.get("/api/v1/rpg/loot-packages")).json()
+    pkg_counts = {p["id"]: p["loot_count"] for p in pkgs}
+    assert pkg_counts == {
+        "general": 50,
+        "japan": 10,
+        "tokyo": 3,
+        "kyoto": 3,
+        "osaka": 2,
+        "nara": 1,
+        "hakone": 1,
+    }
+
+    # 3. Create campaign importing Japan + Tokyo loot packages
+    c_resp = await client.post(
+        "/api/v1/campaigns",
+        headers=admin["headers"],
+        json={
+            "title": "Japan Loot Scope Test",
+            "location": "Japan",
+            "import_package_ids": [],
+            "import_loot_package_ids": ["japan", "tokyo"],
+            "seed_default_loot": False,
+        },
+    )
+    assert c_resp.status_code == 201, c_resp.text
+    cid = c_resp.json()["id"]
+
+    pool_initial = (
+        await client.get(f"/api/v1/campaigns/{cid}/loot/pool", headers=admin["headers"])
+    ).json()
+    assert len(pool_initial) == 13  # 10 japan + 3 tokyo
+
+    # 4. Duplicate-free package import: tokyo (3 dupes) + kyoto (3 new)
+    imp = await client.post(
+        f"/api/v1/campaigns/{cid}/loot/packages/import",
+        headers=admin["headers"],
+        json={"package_ids": ["tokyo", "kyoto"]},
+    )
+    assert imp.status_code == 200, imp.text
+    assert imp.json() == {"imported_count": 3, "skipped_duplicates": 3}
+
+    # Campaign loot packages reflect already_imported_count
+    camp_pkgs = (
+        await client.get(f"/api/v1/campaigns/{cid}/loot/packages", headers=admin["headers"])
+    ).json()
+    by_id = {p["id"]: p for p in camp_pkgs}
+    assert by_id["japan"]["already_imported_count"] == 10
+    assert by_id["tokyo"]["already_imported_count"] == 3
+    assert by_id["kyoto"]["already_imported_count"] == 3
+    assert by_id["osaka"]["already_imported_count"] == 0
+
+    # 5. Admin creates a custom place-scoped loot item and filters pool by scope
+    custom = await client.post(
+        f"/api/v1/campaigns/{cid}/loot/pool",
+        headers=admin["headers"],
+        json={
+            "title": "Shibuya-Sky-Drink",
+            "description": "Ein Drink hoch über der berühmtesten Kreuzung der Welt.",
+            "icon": "🌆",
+            "xp_cost": 280,
+            "scope": "place",
+            "location_ref": "Shibuya Crossing",
+        },
+    )
+    assert custom.status_code == 201, custom.text
+    assert custom.json()["scope"] == "place"
+    assert custom.json()["location_ref"] == "Shibuya Crossing"
+
+    place_pool = (
+        await client.get(
+            f"/api/v1/campaigns/{cid}/loot/pool",
+            params={"scope": "place"},
+            headers=admin["headers"],
+        )
+    ).json()
+    assert any(i["location_ref"] == "Shibuya Crossing" for i in place_pool)
+    assert all(i["scope"] == "place" for i in place_pool)
+
+
+@pytest.mark.asyncio
+async def test_progress_bar_quests_lifecycle(client):
+    admin = await _dev_login(client, "progress-admin@example.com", "Progress Admin")
+
+    # 1. Seeded packages expose target_count & progress_unit
+    pkgs = (await client.get("/api/v1/rpg/packages")).json()
+    general_pkg = next(p for p in pkgs if p["id"] == "general")
+    dishes_tpl = next(t for t in general_pkg["templates"] if t["id"] == "gen_5_local_dishes")
+    assert dishes_tpl["target_count"] == 5
+    assert dishes_tpl["progress_unit"] == "Gerichte"
+
+    # 2. Create PLANNED campaign importing general package
+    camp = (
+        await client.post(
+            "/api/v1/campaigns",
+            headers=admin["headers"],
+            json={
+                "title": "Fortschritts-Trip",
+                "import_package_ids": ["general"],
+            },
+        )
+    ).json()
+    cid = camp["id"]
+
+    # Create custom progress-bar quest (3x Ramen)
+    q_resp = await client.post(
+        f"/api/v1/campaigns/{cid}/quests",
+        headers=admin["headers"],
+        json={
+            "title": "3 Ramen-Läden testen",
+            "scope": "general",
+            "base_xp": 150,
+            "target_count": 3,
+            "progress_unit": "Ramen",
+            "type_ids": ["foodie"],
+        },
+    )
+    assert q_resp.status_code == 201, q_resp.text
+    quest = q_resp.json()
+    qid = quest["id"]
+    assert quest["target_count"] == 3
+    assert quest["progress_unit"] == "Ramen"
+    assert quest["my_progress"] == 0
+
+    # 3. Updating progress while PLANNED is rejected
+    blocked = await client.post(
+        f"/api/v1/campaigns/{cid}/quests/{qid}/progress",
+        headers=admin["headers"],
+        json={"delta": 1},
+    )
+    assert blocked.status_code == 400
+
+    # Start campaign
+    start_resp = await client.post(f"/api/v1/campaigns/{cid}/start", headers=admin["headers"])
+    assert start_resp.status_code == 200
+
+    # 4. Increment +1 twice, decrement -1, increment +1 -> 2/3
+    p1 = await client.post(
+        f"/api/v1/campaigns/{cid}/quests/{qid}/progress",
+        headers=admin["headers"],
+        json={"delta": 1},
+    )
+    assert p1.status_code == 200
+    assert p1.json()["current_count"] == 1
+    assert p1.json()["is_ready_to_complete"] is False
+
+    p2 = await client.post(
+        f"/api/v1/campaigns/{cid}/quests/{qid}/progress",
+        headers=admin["headers"],
+        json={"delta": 1},
+    )
+    assert p2.json()["current_count"] == 2
+
+    p_dec = await client.post(
+        f"/api/v1/campaigns/{cid}/quests/{qid}/progress",
+        headers=admin["headers"],
+        json={"delta": -1},
+    )
+    assert p_dec.json()["current_count"] == 1
+
+    # Clamping at 0 and target_count
+    p_zero = await client.post(
+        f"/api/v1/campaigns/{cid}/quests/{qid}/progress",
+        headers=admin["headers"],
+        json={"delta": -5},
+    )
+    assert p_zero.json()["current_count"] == 0
+
+    p_set = await client.post(
+        f"/api/v1/campaigns/{cid}/quests/{qid}/progress",
+        headers=admin["headers"],
+        json={"current_count": 2},
+    )
+    assert p_set.json()["current_count"] == 2
+
+    # List quests reflects my_progress == 2
+    quests_list = (
+        await client.get(f"/api/v1/campaigns/{cid}/quests", headers=admin["headers"])
+    ).json()
+    found = next(q for q in quests_list if q["id"] == qid)
+    assert found["my_progress"] == 2
+    assert found["completed_by_me"] is False
+
+    # 5. Complete quest -> my_progress synced to target_count (3/3), further progress blocked (409)
+    comp = await client.post(
+        f"/api/v1/campaigns/{cid}/quests/{qid}/complete",
+        headers=admin["headers"],
+        json={"note": "Alle 3 Ramen waren mega!"},
+    )
+    assert comp.status_code == 200, comp.text
+
+    quests_after = (
+        await client.get(
+            f"/api/v1/campaigns/{cid}/quests",
+            params={"include_completed": True},
+            headers=admin["headers"],
+        )
+    ).json()
+    done_q = next(q for q in quests_after if q["id"] == qid)
+    assert done_q["completed_by_me"] is True
+    assert done_q["my_progress"] == 3
+
+    prog_after = await client.post(
+        f"/api/v1/campaigns/{cid}/quests/{qid}/progress",
+        headers=admin["headers"],
+        json={"delta": 1},
+    )
+    assert prog_after.status_code == 409
+
+    # 6. Undo completion steps progress back to target_count - 1 (2/3)
+    undo = await client.delete(
+        f"/api/v1/campaigns/{cid}/quests/{qid}/completion",
+        headers=admin["headers"],
+    )
+    assert undo.status_code == 200
+
+    quests_undone = (
+        await client.get(f"/api/v1/campaigns/{cid}/quests", headers=admin["headers"])
+    ).json()
+    undone_q = next(q for q in quests_undone if q["id"] == qid)
+    assert undone_q["completed_by_me"] is False
+    assert undone_q["my_progress"] == 2
+
+
+@pytest.mark.asyncio
+async def test_step_quests_and_step_sync_lifecycle(client):
+    admin = await _dev_login(client, "steps-admin@example.com", "Steps Admin")
+
+    # 1. Create PLANNED campaign
+    camp = (
+        await client.post(
+            "/api/v1/campaigns",
+            headers=admin["headers"],
+            json={"title": "Schritt-Challenge", "import_package_ids": []},
+        )
+    ).json()
+    cid = camp["id"]
+
+    # Create a daily step quest (10,000 steps) and a campaign_total step quest (25,000 steps)
+    daily_resp = await client.post(
+        f"/api/v1/campaigns/{cid}/quests",
+        headers=admin["headers"],
+        json={
+            "title": "10.000 Schritte an einem Tag",
+            "scope": "general",
+            "base_xp": 180,
+            "target_count": 10000,
+            "step_goal_mode": "daily",
+            "type_ids": ["explorer"],
+        },
+    )
+    assert daily_resp.status_code == 201, daily_resp.text
+    daily_q = daily_resp.json()
+    assert daily_q["step_goal_mode"] == "daily"
+    assert daily_q["progress_unit"] == "Schritte"
+    assert daily_q["target_count"] == 10000
+    assert daily_q["my_progress"] == 0
+
+    total_resp = await client.post(
+        f"/api/v1/campaigns/{cid}/quests",
+        headers=admin["headers"],
+        json={
+            "title": "25.000 Schritte auf der Reise",
+            "scope": "general",
+            "base_xp": 300,
+            "target_count": 25000,
+            "step_goal_mode": "campaign_total",
+            "type_ids": ["adventure"],
+        },
+    )
+    assert total_resp.status_code == 201, total_resp.text
+    total_q = total_resp.json()
+    assert total_q["step_goal_mode"] == "campaign_total"
+    assert total_q["progress_unit"] == "Schritte"
+
+    # 2. Syncing steps while PLANNED is rejected
+    blocked_sync = await client.post(
+        f"/api/v1/campaigns/{cid}/steps/sync",
+        headers=admin["headers"],
+        json={
+            "today_date": "2027-01-02",
+            "entries": [{"step_date": "2027-01-02", "steps": 5000, "source": "health_connect"}],
+        },
+    )
+    assert blocked_sync.status_code == 400
+
+    # Start campaign
+    start_resp = await client.post(f"/api/v1/campaigns/{cid}/start", headers=admin["headers"])
+    assert start_resp.status_code == 200
+
+    # 3. Direct /progress endpoint is rejected for step quests
+    blocked_prog = await client.post(
+        f"/api/v1/campaigns/{cid}/quests/{daily_q['id']}/progress",
+        headers=admin["headers"],
+        json={"delta": 1000},
+    )
+    assert blocked_prog.status_code == 400
+
+    # 4. Completing before step target is reached is rejected
+    early_complete = await client.post(
+        f"/api/v1/campaigns/{cid}/quests/{daily_q['id']}/complete",
+        headers=admin["headers"],
+        json={"note": "Zu früh"},
+    )
+    assert early_complete.status_code == 400
+
+    # 5. Sync Day 1 (7,500 steps)
+    sync1 = await client.post(
+        f"/api/v1/campaigns/{cid}/steps/sync",
+        headers=admin["headers"],
+        json={
+            "today_date": "2027-01-02",
+            "entries": [{"step_date": "2027-01-02", "steps": 7500, "source": "health_connect"}],
+        },
+    )
+    assert sync1.status_code == 200, sync1.text
+    s1 = sync1.json()
+    assert s1["summary"]["today_steps"] == 7500
+    assert s1["summary"]["best_day_steps"] == 7500
+    assert s1["summary"]["total_steps"] == 7500
+    assert s1["summary"]["step_quests_total"] == 2
+    assert s1["summary"]["step_quests_ready_count"] == 0
+
+    # 6. Idempotent update of Day 1 (11,200) + Day 2 (14,500) -> total 25,700, best 14,500
+    sync2 = await client.post(
+        f"/api/v1/campaigns/{cid}/steps/sync",
+        headers=admin["headers"],
+        json={
+            "today_date": "2027-01-03",
+            "entries": [
+                {"step_date": "2027-01-02", "steps": 11200, "source": "health_connect"},
+                {"step_date": "2027-01-03", "steps": 14500, "source": "apple_health"},
+            ],
+        },
+    )
+    assert sync2.status_code == 200, sync2.text
+    s2 = sync2.json()
+    assert s2["summary"]["today_steps"] == 14500
+    assert s2["summary"]["best_day_steps"] == 14500
+    assert s2["summary"]["total_steps"] == 25700
+    assert s2["summary"]["step_quests_ready_count"] == 2
+
+    # Check GET /steps/summary
+    summary_get = (
+        await client.get(
+            f"/api/v1/campaigns/{cid}/steps/summary",
+            params={"today_date": "2027-01-03"},
+            headers=admin["headers"],
+        )
+    ).json()
+    assert summary_get["total_steps"] == 25700
+    assert len(summary_get["daily_logs"]) == 2
+
+    # 7. Complete both step quests now that targets are reached
+    c_daily = await client.post(
+        f"/api/v1/campaigns/{cid}/quests/{daily_q['id']}/complete",
+        headers=admin["headers"],
+        json={"note": "14.500 Schritte heute geschafft!"},
+    )
+    assert c_daily.status_code == 200, c_daily.text
+
+    c_total = await client.post(
+        f"/api/v1/campaigns/{cid}/quests/{total_q['id']}/complete",
+        headers=admin["headers"],
+        json={"note": "25k geknackt!"},
+    )
+    assert c_total.status_code == 200, c_total.text
+
+    # 8. Newly created step quest immediately reflects already-synced steps
+    late_q_resp = await client.post(
+        f"/api/v1/campaigns/{cid}/quests",
+        headers=admin["headers"],
+        json={
+            "title": "12.000 Schritte Power-Tag",
+            "scope": "general",
+            "base_xp": 200,
+            "target_count": 12000,
+            "step_goal_mode": "daily",
+            "type_ids": ["explorer"],
+        },
+    )
+    assert late_q_resp.status_code == 201, late_q_resp.text
+    late_q = late_q_resp.json()
+    assert late_q["my_progress"] == 12000
+
+
+@pytest.mark.asyncio
+async def test_story_chapters_lifecycle_locking_and_recap_leaderboard(client):
+    admin = await _dev_login(client, "chapter-admin@example.com", "Admin")
+    player = await _dev_login(client, "chapter-player@example.com", "Mina")
+
+    # 1. Create campaign with 2 chapters + global quest
+    create_resp = await client.post(
+        "/api/v1/campaigns",
+        headers=admin["headers"],
+        json={
+            "title": "Japan Rundreise Chapters",
+            "location": "Japan",
+            "class_id": "map_ranger",
+            "import_package_ids": [],
+            "seed_default_loot": True,
+            "chapters": [
+                {"title": "Tokio", "location_ref": "Tokio", "import_package_ids": []},
+                {"title": "Kyoto", "location_ref": "Kyoto", "import_package_ids": []},
+            ],
+        },
+    )
+    assert create_resp.status_code == 201, create_resp.text
+    campaign = create_resp.json()
+    cid = campaign["id"]
+    assert len(campaign["chapters"]) == 2
+    ch1, ch2 = campaign["chapters"][0], campaign["chapters"][1]
+    assert ch1["title"] == "Tokio"
+    assert ch1["status"] == "LOCKED"
+    assert ch2["title"] == "Kyoto"
+    assert ch2["status"] == "LOCKED"
+
+    # Player joins & is approved
+    await client.post(
+        "/api/v1/campaigns/join",
+        headers=player["headers"],
+        json={"invite_code": campaign["invite_code"], "class_id": "foodie_alchemist"},
+    )
+    await client.post(
+        f"/api/v1/campaigns/{cid}/members/{player['user']['id']}/decision",
+        headers=admin["headers"],
+        json={"status": "ACTIVE"},
+    )
+
+    # Create chapter-specific and global quests
+    q_ch1_a = (
+        await client.post(
+            f"/api/v1/campaigns/{cid}/quests",
+            headers=admin["headers"],
+            json={
+                "title": "Shibuya Crossing Foto",
+                "scope": "city",
+                "location_ref": "Tokio",
+                "chapter_id": ch1["id"],
+                "base_xp": 200,
+                "type_ids": ["explorer"],
+            },
+        )
+    ).json()
+    q_ch1_b = (
+        await client.post(
+            f"/api/v1/campaigns/{cid}/quests",
+            headers=admin["headers"],
+            json={
+                "title": "Ramen in Shinjuku",
+                "scope": "city",
+                "location_ref": "Tokio",
+                "chapter_id": ch1["id"],
+                "base_xp": 300,
+                "type_ids": ["foodie"],
+            },
+        )
+    ).json()
+    q_ch2 = (
+        await client.post(
+            f"/api/v1/campaigns/{cid}/quests",
+            headers=admin["headers"],
+            json={
+                "title": "Fushimi Inari Tore",
+                "scope": "city",
+                "location_ref": "Kyoto",
+                "chapter_id": ch2["id"],
+                "base_xp": 150,
+                "type_ids": ["culture"],
+            },
+        )
+    ).json()
+    q_global = (
+        await client.post(
+            f"/api/v1/campaigns/{cid}/quests",
+            headers=admin["headers"],
+            json={
+                "title": "Reise-Tagebuch Eintrag",
+                "scope": "general",
+                "base_xp": 100,
+                "type_ids": ["social"],
+            },
+        )
+    ).json()
+
+    # 2. Start campaign -> Chapter 1 becomes ACTIVE, Chapter 2 stays LOCKED
+    started = (
+        await client.post(f"/api/v1/campaigns/{cid}/start", headers=admin["headers"])
+    ).json()
+    assert started["status"] == "ACTIVE"
+    assert started["chapters"][0]["status"] == "ACTIVE"
+    assert started["chapters"][1]["status"] == "LOCKED"
+
+    # 3. Attempting to complete a LOCKED chapter quest fails with 400
+    locked_try = await client.post(
+        f"/api/v1/campaigns/{cid}/quests/{q_ch2['id']}/complete",
+        headers=admin["headers"],
+        json={"note": "Zu früh!"},
+    )
+    assert locked_try.status_code == 400
+
+    # 4. Complete Chapter 1 quests + global quest
+    # Admin finishes q_ch1_a (200 * 1.15 = 230 XP)
+    r_adm = await client.post(
+        f"/api/v1/campaigns/{cid}/quests/{q_ch1_a['id']}/complete",
+        headers=admin["headers"],
+        json={"note": "Mega Aussicht!"},
+    )
+    assert r_adm.status_code == 200, r_adm.text
+
+    # Player finishes q_ch1_b (300 * 1.20 = 360 XP) -> Player leads Chapter 1!
+    r_plr = await client.post(
+        f"/api/v1/campaigns/{cid}/quests/{q_ch1_b['id']}/complete",
+        headers=player["headers"],
+        json={"note": "Beste Ramen!"},
+    )
+    assert r_plr.status_code == 200, r_plr.text
+
+    # Global quest works anytime
+    r_glob = await client.post(
+        f"/api/v1/campaigns/{cid}/quests/{q_global['id']}/complete",
+        headers=admin["headers"],
+        json={"note": "Tag 1"},
+    )
+    assert r_glob.status_code == 200, r_glob.text
+
+    # 5. Non-admin cannot complete chapter
+    forbid = await client.post(
+        f"/api/v1/campaigns/{cid}/chapters/{ch1['id']}/complete",
+        headers=player["headers"],
+    )
+    assert forbid.status_code == 403
+
+    # 6. Admin completes Chapter 1 -> Recap & Group Leaderboard + Chapter 2 unlocks
+    recap_resp = await client.post(
+        f"/api/v1/campaigns/{cid}/chapters/{ch1['id']}/complete",
+        headers=admin["headers"],
+    )
+    assert recap_resp.status_code == 200, recap_resp.text
+    recap = recap_resp.json()
+    assert recap["chapter"]["status"] == "COMPLETED"
+    assert recap["total_quests"] == 2
+    assert recap["unique_quests_completed"] == 2
+    assert recap["total_completions"] == 2
+    assert recap["total_xp_earned"] == 360 + 230
+    assert recap["next_chapter"]["id"] == ch2["id"]
+    assert recap["next_chapter"]["status"] == "ACTIVE"
+    assert len(recap["leaderboard"]) == 2
+    assert recap["leaderboard"][0]["user_id"] == player["user"]["id"]
+    assert recap["leaderboard"][0]["rank"] == 1
+    assert recap["leaderboard"][0]["chapter_xp"] == 360
+    assert recap["leaderboard"][1]["user_id"] == admin["user"]["id"]
+    assert recap["leaderboard"][1]["rank"] == 2
+    assert recap["leaderboard"][1]["chapter_xp"] == 230
+
+    # 7. Feed contains chapter_completed milestone event
+    feed = (
+        await client.get(f"/api/v1/campaigns/{cid}/feed", headers=player["headers"])
+    ).json()
+    ch_events = [e for e in feed if e["event_type"] == "chapter_completed"]
+    assert len(ch_events) == 1
+    assert ch_events[0]["chapter_id"] == ch1["id"]
+    assert ch_events[0]["chapter_title"] == "Tokio"
+
+    # 8. Chapter 1 quests are now deactivated (cannot complete or undo!)
+    late_complete = await client.post(
+        f"/api/v1/campaigns/{cid}/quests/{q_ch1_b['id']}/complete",
+        headers=admin["headers"],
+        json={"note": "Nachzügler"},
+    )
+    assert late_complete.status_code == 400
+
+    late_undo = await client.delete(
+        f"/api/v1/campaigns/{cid}/quests/{q_ch1_a['id']}/completion",
+        headers=admin["headers"],
+    )
+    assert late_undo.status_code == 400
+
+    # 9. Chapter 2 quest is now playable!
+    ch2_complete = await client.post(
+        f"/api/v1/campaigns/{cid}/quests/{q_ch2['id']}/complete",
+        headers=admin["headers"],
+        json={"note": "Kyoto angekommen!"},
+    )
+    assert ch2_complete.status_code == 200, ch2_complete.text
+
+    # 10. Recap endpoint works for any active member
+    recap_get = await client.get(
+        f"/api/v1/campaigns/{cid}/chapters/{ch1['id']}/recap",
+        headers=player["headers"],
+    )
+    assert recap_get.status_code == 200
+    assert recap_get.json()["leaderboard"][0]["chapter_xp"] == 360
+
+    # 11. Add Chapter 3 and delete it -> its quest becomes travel-wide (chapter_id = None)
+    ch3 = (
+        await client.post(
+            f"/api/v1/campaigns/{cid}/chapters",
+            headers=admin["headers"],
+            json={"title": "Osaka", "location_ref": "Osaka"},
+        )
+    ).json()
+    assert ch3["status"] == "LOCKED"
+    q_ch3 = (
+        await client.post(
+            f"/api/v1/campaigns/{cid}/quests",
+            headers=admin["headers"],
+            json={
+                "title": "Takoyaki in Dotonbori",
+                "scope": "city",
+                "location_ref": "Osaka",
+                "chapter_id": ch3["id"],
+                "base_xp": 120,
+                "type_ids": ["foodie"],
+            },
+        )
+    ).json()
+    del_resp = await client.delete(
+        f"/api/v1/campaigns/{cid}/chapters/{ch3['id']}",
+        headers=admin["headers"],
+    )
+    assert del_resp.status_code == 204
+    quests_after = (
+        await client.get(
+            f"/api/v1/campaigns/{cid}/quests",
+            params={"include_completed": True},
+            headers=admin["headers"],
+        )
+    ).json()
+    detached = next(q for q in quests_after if q["id"] == q_ch3["id"])
+    assert detached["chapter_id"] is None
+    assert detached["is_disabled_by_chapter"] is False
+
+

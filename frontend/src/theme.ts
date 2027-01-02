@@ -6,9 +6,9 @@ export const theme = {
     ink: "#18222F",         // Tiefes Indigo-Schiefer
     inkMuted: "#5B6777",
     border: "#E2DACB",
-    primary: "#C84B31",     // Japanisches Torii-Zinnoberrot
+    primary: "#C84B31",     // Warmes Terrakotta-Rot
     primarySoft: "#FDECE8",
-    accent: "#1F6F5B",      // Matcha-/Waldgrün
+    accent: "#1F6F5B",      // Tiefes Waldgrün
     accentSoft: "#E6F4EF",
     gold: "#D97706",
     goldSoft: "#FEF3C7",

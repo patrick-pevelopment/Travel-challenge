@@ -17,6 +17,35 @@ class DevLoginRequest(BaseModel):
     display_name: str = Field(..., min_length=1, max_length=120)
 
 
+LootScope = Literal["general", "country", "city", "place"]
+
+
+class LootTemplateOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    package_id: Optional[str] = None
+    title: str
+    description: Optional[str] = None
+    icon: Optional[str] = None
+    category: str
+    xp_cost: int
+    scope: LootScope = "general"
+    location_ref: Optional[str] = None
+
+
+class LootPackageOut(BaseModel):
+    id: str
+    name: str
+    description: Optional[str] = None
+    scope: LootScope
+    location_ref: Optional[str] = None
+    icon: Optional[str] = None
+    loot_count: int
+    already_imported_count: int = 0
+    templates: list[LootTemplateOut] = Field(default_factory=list)
+
+
 class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -24,7 +53,19 @@ class UserOut(BaseModel):
     email: str
     display_name: str
     avatar_url: Optional[str] = None
+    default_class_id: Optional[str] = None
+    default_class_name: Optional[str] = None
+    default_class_icon: Optional[str] = None
+    personal_loot_template_id: Optional[str] = None
+    personal_loot: Optional[LootTemplateOut] = None
     created_at: datetime
+
+
+class UserProfileUpdateRequest(BaseModel):
+    display_name: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    default_class_id: Optional[str] = None
+    personal_loot_template_id: Optional[str] = None
+    clear_personal_loot: bool = False
 
 
 class AuthResponse(BaseModel):
@@ -72,15 +113,90 @@ class LevelTierOut(BaseModel):
     frame_color: str
 
 
+# ---------- Chapters ----------
+
+ChapterStatus = Literal["LOCKED", "ACTIVE", "COMPLETED"]
+
+
+class ChapterCreateWithQuestsRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=160)
+    location_ref: Optional[str] = Field(default=None, max_length=120)
+    description: Optional[str] = None
+    import_package_ids: list[str] = Field(default_factory=list)
+    import_template_ids: list[str] = Field(default_factory=list)
+
+
+class ChapterCreateRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=160)
+    location_ref: Optional[str] = Field(default=None, max_length=120)
+    description: Optional[str] = None
+    order_index: Optional[int] = Field(default=None, ge=0)
+    import_package_ids: list[str] = Field(default_factory=list)
+    import_template_ids: list[str] = Field(default_factory=list)
+
+
+class ChapterUpdateRequest(BaseModel):
+    title: Optional[str] = Field(default=None, min_length=1, max_length=160)
+    location_ref: Optional[str] = Field(default=None, max_length=120)
+    description: Optional[str] = None
+    order_index: Optional[int] = Field(default=None, ge=0)
+
+
+class ChapterOut(BaseModel):
+    id: UUID
+    campaign_id: UUID
+    title: str
+    location_ref: Optional[str] = None
+    description: Optional[str] = None
+    order_index: int
+    status: ChapterStatus
+    started_at: Optional[datetime] = None
+    completed_at: Optional[datetime] = None
+    quest_count: int = 0
+    completed_quest_count: int = 0
+    my_completed_quest_count: int = 0
+
+
+class ChapterLeaderboardEntryOut(BaseModel):
+    rank: int
+    user_id: UUID
+    character_name: str
+    class_id: Optional[str] = None
+    class_name: Optional[str] = None
+    class_icon: Optional[str] = None
+    current_level: int = 1
+    frame_color: str = "#64748B"
+    chapter_xp: int = 0
+    completed_quests: int = 0
+    first_claims: int = 0
+    total_campaign_xp: int = 0
+
+
+class ChapterRecapOut(BaseModel):
+    chapter: ChapterOut
+    total_quests: int
+    unique_quests_completed: int
+    total_completions: int
+    total_xp_earned: int
+    polaroid_count: int
+    leaderboard: list[ChapterLeaderboardEntryOut] = Field(default_factory=list)
+    next_chapter: Optional[ChapterOut] = None
+
+
 # ---------- Campaigns & Members ----------
 
 class CampaignCreateRequest(BaseModel):
     title: str = Field(..., min_length=2, max_length=160)
+    location: Optional[str] = Field(default=None, max_length=120)
     description: Optional[str] = None
     character_name: Optional[str] = Field(default=None, max_length=120)
     class_id: Optional[str] = None
-    import_package_ids: list[str] = Field(default_factory=lambda: ["general", "japan"])
+    import_package_ids: list[str] = Field(default_factory=lambda: ["general"])
+    import_template_ids: Optional[list[str]] = None
+    import_loot_package_ids: Optional[list[str]] = None
+    import_loot_template_ids: Optional[list[str]] = None
     seed_default_loot: bool = True
+    chapters: Optional[list[ChapterCreateWithQuestsRequest]] = None
 
 
 class CampaignJoinRequest(BaseModel):
@@ -110,20 +226,26 @@ class CampaignMemberOut(BaseModel):
     class_icon: Optional[str] = None
     character_name: Optional[str] = None
     total_xp: int
+    xp_spent: int = 0
     current_level: int
     level_title: str
     gear_badge: str
     frame_color: str
     next_level_xp: Optional[int] = None
+    completed_quest_count: int = 0
+    can_change_class_free: bool = True
+    class_change_xp_cost: int = 200
     joined_at: datetime
 
 
 class CampaignSummaryOut(BaseModel):
     id: UUID
     title: str
+    location: Optional[str] = None
     description: Optional[str] = None
     invite_code: str
-    status: Literal["ACTIVE", "COMPLETED"]
+    status: Literal["PLANNED", "ACTIVE", "COMPLETED"]
+    started_at: Optional[datetime] = None
     my_role: Literal["ADMIN", "PLAYER"]
     my_status: Literal["PENDING", "ACTIVE", "REJECTED"]
     member_count: int
@@ -134,16 +256,39 @@ class CampaignSummaryOut(BaseModel):
 class CampaignDetailOut(BaseModel):
     id: UUID
     title: str
+    location: Optional[str] = None
     description: Optional[str] = None
     invite_code: str
-    status: Literal["ACTIVE", "COMPLETED"]
+    status: Literal["PLANNED", "ACTIVE", "COMPLETED"]
+    started_at: Optional[datetime] = None
     created_by: UUID
     created_at: datetime
     my_membership: CampaignMemberOut
     members: list[CampaignMemberOut]
+    chapters: list[ChapterOut] = Field(default_factory=list)
 
 
 # ---------- Quest Packages & Quests ----------
+
+StepGoalMode = Literal["daily", "campaign_total"]
+StepSource = Literal["health_connect", "apple_health", "pedometer", "manual"]
+
+
+class QuestTemplateOut(BaseModel):
+    id: str
+    package_id: str
+    title: str
+    description: Optional[str] = None
+    scope: Literal["general", "country", "city"]
+    location_ref: Optional[str] = None
+    base_xp: int
+    max_claims: Optional[int] = None
+    is_coop: bool = False
+    target_count: int = 1
+    progress_unit: Optional[str] = None
+    step_goal_mode: Optional[StepGoalMode] = None
+    types: list[QuestTypeOut] = Field(default_factory=list)
+
 
 class QuestPackageOut(BaseModel):
     id: str
@@ -154,10 +299,12 @@ class QuestPackageOut(BaseModel):
     icon: Optional[str] = None
     quest_count: int
     already_imported_count: int = 0
+    templates: list[QuestTemplateOut] = Field(default_factory=list)
 
 
 class ImportPackagesRequest(BaseModel):
     package_ids: list[str] = Field(..., min_length=1)
+    chapter_id: Optional[UUID] = None
 
 
 class ImportPackagesResponse(BaseModel):
@@ -170,9 +317,13 @@ class QuestCreateRequest(BaseModel):
     description: Optional[str] = None
     scope: Literal["general", "country", "city"] = "general"
     location_ref: Optional[str] = Field(default=None, max_length=100)
+    chapter_id: Optional[UUID] = None
     base_xp: int = Field(default=100, ge=10, le=5000)
     max_claims: Optional[int] = Field(default=None, ge=1)
     is_coop: bool = False
+    target_count: int = Field(default=1, ge=1, le=1000000)
+    progress_unit: Optional[str] = Field(default=None, max_length=40)
+    step_goal_mode: Optional[StepGoalMode] = None
     type_ids: list[str] = Field(default_factory=list)
     lat: Optional[float] = None
     lng: Optional[float] = None
@@ -184,10 +335,16 @@ class QuestUpdateRequest(BaseModel):
     description: Optional[str] = None
     scope: Optional[Literal["general", "country", "city"]] = None
     location_ref: Optional[str] = Field(default=None, max_length=100)
+    chapter_id: Optional[UUID] = None
+    clear_chapter_id: bool = False
     base_xp: Optional[int] = Field(default=None, ge=10, le=5000)
     max_claims: Optional[int] = Field(default=None, ge=1)
     clear_max_claims: bool = False
     is_coop: Optional[bool] = None
+    target_count: Optional[int] = Field(default=None, ge=1, le=1000000)
+    progress_unit: Optional[str] = Field(default=None, max_length=40)
+    step_goal_mode: Optional[StepGoalMode] = None
+    clear_step_goal_mode: bool = False
     type_ids: Optional[list[str]] = None
     lat: Optional[float] = None
     lng: Optional[float] = None
@@ -203,6 +360,11 @@ class QuestClaimInfo(BaseModel):
 class QuestOut(BaseModel):
     id: UUID
     campaign_id: UUID
+    chapter_id: Optional[UUID] = None
+    chapter_title: Optional[str] = None
+    chapter_status: Optional[ChapterStatus] = None
+    chapter_order_index: Optional[int] = None
+    is_disabled_by_chapter: bool = False
     template_key: Optional[str] = None
     title: str
     description: Optional[str] = None
@@ -211,6 +373,10 @@ class QuestOut(BaseModel):
     base_xp: int
     max_claims: Optional[int] = None
     is_coop: bool
+    target_count: int = 1
+    progress_unit: Optional[str] = None
+    step_goal_mode: Optional[StepGoalMode] = None
+    my_progress: int = 0
     lat: Optional[float] = None
     lng: Optional[float] = None
     radius_m: int
@@ -239,6 +405,61 @@ class CompletionUpdateRequest(BaseModel):
     original_local_uri: Optional[str] = None
 
 
+class QuestProgressUpdateRequest(BaseModel):
+    delta: Optional[int] = Field(default=None, ge=-1000000, le=1000000)
+    current_count: Optional[int] = Field(default=None, ge=0, le=1000000)
+
+
+class QuestProgressOut(BaseModel):
+    quest_id: UUID
+    current_count: int
+    target_count: int
+    progress_unit: Optional[str] = None
+    step_goal_mode: Optional[StepGoalMode] = None
+    is_ready_to_complete: bool
+
+
+# ---------- Step Tracking ----------
+
+class StepDayEntryIn(BaseModel):
+    step_date: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")
+    steps: int = Field(..., ge=0, le=300000)
+    source: StepSource = "manual"
+
+
+class StepSyncRequest(BaseModel):
+    entries: list[StepDayEntryIn] = Field(..., min_length=1, max_length=90)
+    today_date: Optional[str] = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+
+
+class StepDayLogOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    step_date: str
+    steps: int
+    source: StepSource
+    synced_at: datetime
+
+
+class StepSummaryOut(BaseModel):
+    campaign_id: UUID
+    campaign_started_at: Optional[datetime] = None
+    today_date: str
+    today_steps: int = 0
+    best_day_steps: int = 0
+    total_steps: int = 0
+    last_synced_at: Optional[datetime] = None
+    last_source: Optional[StepSource] = None
+    daily_logs: list[StepDayLogOut] = Field(default_factory=list)
+    step_quests_total: int = 0
+    step_quests_ready_count: int = 0
+
+
+class StepSyncResponse(BaseModel):
+    summary: StepSummaryOut
+    updated_quests: list[QuestProgressOut] = Field(default_factory=list)
+
+
 # ---------- Feed & Reactions ----------
 
 class ReactionSummaryOut(BaseModel):
@@ -259,7 +480,9 @@ class FeedEventOut(BaseModel):
     quest_id: Optional[UUID] = None
     quest_title: Optional[str] = None
     quest_types: list[QuestTypeOut] = []
-    event_type: Literal["quest_completed", "level_up", "loot_redeemed", "member_joined"]
+    chapter_id: Optional[UUID] = None
+    chapter_title: Optional[str] = None
+    event_type: Literal["quest_completed", "level_up", "loot_redeemed", "member_joined", "chapter_completed"]
     xp_awarded: int
     applied_perk_type: Optional[str] = None
     applied_perk_multiplier: Optional[float] = None
@@ -292,6 +515,9 @@ class LootPoolCreateRequest(BaseModel):
     title: str = Field(..., min_length=2, max_length=160)
     description: Optional[str] = None
     icon: Optional[str] = Field(default="🎁", max_length=32)
+    xp_cost: int = Field(default=250, ge=10, le=5000)
+    scope: LootScope = "general"
+    location_ref: Optional[str] = Field(default=None, max_length=100)
 
 
 class LootPoolItemOut(BaseModel):
@@ -299,9 +525,26 @@ class LootPoolItemOut(BaseModel):
 
     id: UUID
     campaign_id: UUID
+    template_key: Optional[str] = None
     title: str
     description: Optional[str] = None
     icon: Optional[str] = None
+    xp_cost: int = 250
+    scope: LootScope = "general"
+    location_ref: Optional[str] = None
+
+
+class ImportLootRequest(BaseModel):
+    template_ids: list[str] = Field(..., min_length=1)
+
+
+class ImportLootPackagesRequest(BaseModel):
+    package_ids: list[str] = Field(..., min_length=1)
+
+
+class ImportLootResponse(BaseModel):
+    imported_count: int
+    skipped_duplicates: int
 
 
 class InventoryItemOut(BaseModel):
@@ -311,12 +554,51 @@ class InventoryItemOut(BaseModel):
     campaign_id: UUID
     user_id: UUID
     loot_id: Optional[UUID] = None
+    template_key_snapshot: Optional[str] = None
+    source_type: str = "level_up"
+    xp_cost_snapshot: int = 0
     loot_title_snapshot: str
     loot_description_snapshot: Optional[str] = None
     loot_icon_snapshot: Optional[str] = None
     is_redeemed: bool
     earned_at: datetime
     redeemed_at: Optional[datetime] = None
+
+
+class AvailableLootOut(BaseModel):
+    key: str
+    source: Literal["campaign_pool", "personal_profile"]
+    loot_pool_id: Optional[UUID] = None
+    template_key: Optional[str] = None
+    title: str
+    description: Optional[str] = None
+    icon: Optional[str] = None
+    xp_cost: int
+    scope: LootScope = "general"
+    location_ref: Optional[str] = None
+    can_afford: bool
+    missing_xp: int
+    acquired_count: int = 0
+    redeemed_count: int = 0
+
+
+class LootOverviewOut(BaseModel):
+    available_xp: int
+    total_xp_spent: int
+    available_loots: list[AvailableLootOut]
+    inventory: list[InventoryItemOut]
+
+
+class LootPurchaseRequest(BaseModel):
+    source: Literal["campaign_pool", "personal_profile"]
+    loot_pool_id: Optional[UUID] = None
+
+
+class LootPurchaseResponse(BaseModel):
+    item: InventoryItemOut
+    new_total_xp: int
+    new_xp_spent: int
+    new_level: int
 
 
 # ---------- Media ----------
