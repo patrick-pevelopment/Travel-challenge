@@ -34,7 +34,7 @@ Dieses Dokument beschreibt den aktuellen Funktionsumfang und alle technischen As
 ## 3. Kampagnen- & Gruppenverwaltung (Reisen)
 
 - **4-Stufen-Reise-Wizard (`frontend/src/components/CreateCampaignWizardModal.tsx`):**
-  1. **Reise-Details, optionale Story-Kapitel & Klasse:** Titel, Reiseziel (`location`), Beschreibung, optionaler Story-Kapitel-Modus (Stationen anlegen, per Drag & Drop oder ↑/↓ sortieren, entfernen; bereits hinzugefügte Orte werden aus der Schnell-Auswahlliste ausgeblendet und erscheinen beim Entfernen wieder) und Startklasse festlegen.
+  1. **Reise-Details & optionale Story-Kapitel:** Titel, Reiseziel (`location`), Beschreibung und optionaler Story-Kapitel-Modus (Stationen anlegen, per Drag & Drop oder ↑/↓ sortieren, entfernen; bereits hinzugefügte Orte werden aus der Schnell-Auswahlliste ausgeblendet und erscheinen beim Entfernen wieder). Die Spielerklasse wird dabei automatisch aus der Profil-Standardklasse (`default_class_id`, Fallback `map_ranger`) übernommen und kann bei Bedarf später in der Kampagne angepasst werden.
   2. **Quest-Auswahl:** Suche, Scope-Filter (`all`, `matching`, `general`, `country`, `city`), automatisches Location-Matching sowie Paket- und Einzel-Template-Auswahl (`import_package_ids`, `import_template_ids`) – im Kapitel-Modus separat pro Kapitel oder reise-weit (`global`).
   3. **Loot-Auswahl:** Auswahl aus dem globalen Loot-Katalog mit Suche, Kategorie-Filter (`genuss`, `entscheidung`, `komfort`, `erlebnis`), Fehler-/Retry-Zustand bei fehlgeschlagenem Katalog-Abruf und Paket-/Template-Import (`import_loot_package_ids`, `import_loot_template_ids`).
   4. **Einladen & Teilen:** Anzeige des 6-stelligen Einladungscodes, Web-Link & App-Deep-Link inkl. Teilen- und Kopieren-Funktion.

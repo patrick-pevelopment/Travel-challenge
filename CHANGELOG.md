@@ -44,6 +44,8 @@ Das Format orientiert sich an [Keep a Changelog](https://keepachangelog.com/de/1
 - **Erweiterte Backend-Tests:** 4 neue Integrationstests in `backend/tests/test_travel_quest.py` für Profil/Planungsphase/XP-Klassenwechsel, Wizard/Deep-Link, XP-Loot-Shop/Profil-Loot und den 70-Item-Loot-Katalog.
 
 ### Changed
+- **Klassenauswahl aus Kampagnen-Erstellung entfernt (`CreateCampaignWizardModal.tsx`, `CampaignHubScreen.tsx`):**
+  - Die Auswahl der Spielerklasse in Schritt 1 des Reise-Wizards wurde entfernt; beim Erstellen einer Kampagne wird automatisch die im Nutzerprofil hinterlegte Standardklasse (`default_class_id`, Fallback `map_ranger`) serverseitig verwendet.
 - **Vollständige Textanzeige ohne Abschneiden (app-weit):**
   - Alle `numberOfLines`- und `ellipsizeMode`-Kürzungen (inkl. fester `maxWidth`-Beschränkung in `QuestFilterBar`) wurden in `CreateCampaignWizardModal`, `AdminScreen`, `ChapterRecapModal`, `PolaroidPreviewOverlay`, `QuestFilterBar`, `SettingsModal` und `App` entfernt, sodass Texte bei Loots, Quests, Paketen, Filtern, Recaps, Polaroids, Links und im Header immer vollständig und ohne Auslassungspunkte sichtbar sind.
 - **Übersichtliche gruppierte Quest-Filterleiste (`frontend/src/components/QuestFilterBar.tsx`, `frontend/src/screens/QuestsScreen.tsx`):**

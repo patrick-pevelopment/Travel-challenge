@@ -19,7 +19,6 @@ import { theme } from "../theme";
 import type {
   CampaignDetailOut,
   LootTemplateOut,
-  PlayerClassOut,
   QuestPackageOut,
   QuestTemplateOut,
 } from "../types/api";
@@ -32,8 +31,6 @@ interface Props {
   lootCatalogLoading?: boolean;
   lootCatalogError?: boolean;
   onRetryLootCatalog?: () => void;
-  classes: PlayerClassOut[];
-  defaultClassId?: string | null;
   onClose: () => void;
   onCampaignCreated: (campaign: CampaignDetailOut) => void;
   onFinished: (campaign: CampaignDetailOut) => void;
@@ -87,8 +84,6 @@ export const CreateCampaignWizardModal: React.FC<Props> = ({
   lootCatalogLoading = false,
   lootCatalogError = false,
   onRetryLootCatalog,
-  classes,
-  defaultClassId,
   onClose,
   onCampaignCreated,
   onFinished,
@@ -96,9 +91,6 @@ export const CreateCampaignWizardModal: React.FC<Props> = ({
   const [step, setStep] = useState<WizardStep>(1);
   const [title, setTitle] = useState("");
   const [location, setLocation] = useState("");
-  const [selectedClassId, setSelectedClassId] = useState<string>(
-    defaultClassId || classes[0]?.id || "map_ranger"
-  );
   const [selectedTemplateIds, setSelectedTemplateIds] = useState<string[]>([]);
   const [hasEditedSelection, setHasEditedSelection] = useState(false);
   const [useChapters, setUseChapters] = useState(false);
@@ -125,7 +117,6 @@ export const CreateCampaignWizardModal: React.FC<Props> = ({
       setStep(1);
       setTitle("");
       setLocation("");
-      setSelectedClassId(defaultClassId || classes[0]?.id || "map_ranger");
       setSelectedTemplateIds([]);
       setHasEditedSelection(false);
       setUseChapters(false);
@@ -146,7 +137,7 @@ export const CreateCampaignWizardModal: React.FC<Props> = ({
       setCreatedCampaign(null);
       setCopiedFeedback(null);
     }
-  }, [visible, defaultClassId, classes]);
+  }, [visible]);
 
   const locationSuggestions = useMemo(() => {
     const seen = new Set<string>();
@@ -454,7 +445,6 @@ export const CreateCampaignWizardModal: React.FC<Props> = ({
       const created = await createCampaign({
         title: title.trim(),
         location: location.trim() || undefined,
-        class_id: selectedClassId,
         import_template_ids: selectedTemplateIds,
         import_loot_template_ids: selectedLootIds,
         seed_default_loot: false,
@@ -859,48 +849,6 @@ export const CreateCampaignWizardModal: React.FC<Props> = ({
                   </View>
                 )}
               </View>
-
-              {classes.length > 0 && (
-                <View style={styles.formCard}>
-                  <Text style={styles.fieldLabel}>Deine Klasse für diese Reise</Text>
-                  <Text style={styles.classHint}>
-                    Standardmäßig wird deine Profil-Klasse gewählt. Optional kannst du für diese
-                    Reise eine andere Klasse wählen.
-                  </Text>
-                  <View style={styles.classList}>
-                    {classes.map((cls) => {
-                      const active = selectedClassId === cls.id;
-                      return (
-                        <Pressable
-                          key={cls.id}
-                          onPress={() => setSelectedClassId(cls.id)}
-                          style={[styles.classOption, active && styles.classOptionActive]}
-                        >
-                          <Text style={styles.classOptionIcon}>{cls.icon}</Text>
-                          <View style={{ flex: 1 }}>
-                            <View style={styles.classOptionTitleRow}>
-                              <Text style={styles.classOptionTitle}>{cls.name}</Text>
-                              {defaultClassId === cls.id && (
-                                <View style={styles.profileDefaultPill}>
-                                  <Text style={styles.profileDefaultPillText}>Profil-Standard</Text>
-                                </View>
-                              )}
-                            </View>
-                            <Text style={styles.classOptionPerks}>
-                              {cls.perks
-                                .map(
-                                  (p) =>
-                                    `+${Math.round((p.xp_multiplier - 1) * 100)}% ${p.quest_type_name}`
-                                )
-                                .join(" · ")}
-                            </Text>
-                          </View>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                </View>
-              )}
 
               <View style={styles.infoBanner}>
                 <Text style={styles.infoBannerText}>
@@ -2104,53 +2052,6 @@ const styles = StyleSheet.create({
     color: theme.colors.inkMuted,
     marginBottom: 8,
     lineHeight: 17,
-  },
-  classList: {
-    gap: 8,
-  },
-  classOption: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    padding: 10,
-    borderRadius: theme.radius.sm,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    backgroundColor: theme.colors.bg,
-  },
-  classOptionActive: {
-    borderColor: theme.colors.primary,
-    backgroundColor: theme.colors.primarySoft,
-  },
-  classOptionIcon: {
-    fontSize: 22,
-  },
-  classOptionTitleRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    flexWrap: "wrap",
-  },
-  classOptionTitle: {
-    fontSize: 14,
-    fontWeight: "800",
-    color: theme.colors.ink,
-  },
-  profileDefaultPill: {
-    backgroundColor: theme.colors.accentSoft,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: theme.radius.pill,
-  },
-  profileDefaultPillText: {
-    fontSize: 10,
-    fontWeight: "800",
-    color: theme.colors.accent,
-  },
-  classOptionPerks: {
-    fontSize: 11.5,
-    color: theme.colors.inkMuted,
-    marginTop: 2,
   },
   chapterToggleRow: {
     flexDirection: "row",

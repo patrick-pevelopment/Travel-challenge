@@ -234,8 +234,6 @@ export const CampaignHubScreen: React.FC = () => {
         onRetryLootCatalog={() => {
           lootCatalogQuery.refetch();
         }}
-        classes={classesQuery.data || []}
-        defaultClassId={user?.default_class_id}
         onClose={() => setCreateOpen(false)}
         onCampaignCreated={() => {
           queryClient.invalidateQueries({ queryKey: ["campaigns"] });
