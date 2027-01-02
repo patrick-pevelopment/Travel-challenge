@@ -99,6 +99,9 @@ class UserOut(BaseModel):
     default_class_icon: Optional[str] = None
     personal_loot_template_id: Optional[str] = None
     personal_loot: Optional[LootTemplateOut] = None
+    personal_loot_template_ids: list[str] = Field(default_factory=list)
+    personal_loots: list[LootTemplateOut] = Field(default_factory=list)
+    onboarding_completed: bool = False
     created_at: datetime
 
 
@@ -106,8 +109,10 @@ class UserProfileUpdateRequest(BaseModel):
     display_name: Optional[str] = Field(default=None, min_length=1, max_length=120)
     default_class_id: Optional[str] = None
     personal_loot_template_id: Optional[str] = None
+    personal_loot_template_ids: Optional[list[str]] = None
     clear_personal_loot: bool = False
     avatar_config: Optional[AvatarConfig] = None
+    onboarding_completed: Optional[bool] = None
 
 
 class AuthResponse(BaseModel):
@@ -641,6 +646,7 @@ class LootOverviewOut(BaseModel):
 class LootPurchaseRequest(BaseModel):
     source: Literal["campaign_pool", "personal_profile"]
     loot_pool_id: Optional[UUID] = None
+    template_key: Optional[str] = None
 
 
 class LootPurchaseResponse(BaseModel):

@@ -11,6 +11,7 @@ import { CampaignHubScreen } from "./src/screens/CampaignHubScreen";
 import { FeedScreen } from "./src/screens/FeedScreen";
 import { LoginScreen } from "./src/screens/LoginScreen";
 import { LootScreen } from "./src/screens/LootScreen";
+import { ProfileWizardScreen } from "./src/screens/ProfileWizardScreen";
 import { QuestsScreen } from "./src/screens/QuestsScreen";
 import { useAppStore } from "./src/store/useAppStore";
 import { theme } from "./src/theme";
@@ -184,6 +185,10 @@ const RootRouter: React.FC = () => {
 
   if (!token || !user) {
     return <LoginScreen />;
+  }
+
+  if (!user.onboarding_completed) {
+    return <ProfileWizardScreen />;
   }
 
   if (!activeCampaignId) {

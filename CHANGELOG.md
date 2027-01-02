@@ -8,6 +8,12 @@ Das Format orientiert sich an [Keep a Changelog](https://keepachangelog.com/de/1
 ## [Unreleased]
 
 ### Added
+- **Geführter Profil-Wizard beim ersten Start / nach Registrierung (`ProfileWizardScreen.tsx`, `users.onboarding_completed`):**
+  - Neues serverseitiges Flag `users.onboarding_completed` (Standard `false`, inkl. idempotenter Startup-Schemamigration in `backend/app/main.py`), sodass der Wizard sowohl für neue Registrierungen als auch einmalig für bestehende Nutzer beim nächsten App-Start erscheint.
+  - 5-stufiger geführter Ablauf: **Nickname**, direkt eingebetteter **Charakter-Designer** (`AvatarBuilderContent` aus `AvatarBuilderModal.tsx`), **Klassenauswahl** (`default_class_id`), **persönliche Profil-Loots** (bis zu 3 Wunsch-Loots aus dem Katalog, optional/überspringbar) und **Abschluss-Zusammenfassung** mit atomarem Speichern über `PATCH /api/v1/auth/me`.
+  - Neuer Backend-Integrationstest `test_profile_wizard_onboarding_and_three_personal_loots` in `backend/tests/test_travel_quest.py`.
+- **Inline-Nickname-Änderung im Profil (`SettingsModal.tsx`):**
+  - Nutzer können ihren Anzeigenamen (`display_name`) nun direkt im Profil-Bereich der Einstellungen bearbeiten und speichern (inkl. automatischer Aktualisierung von Kampagnen und Feed).
 - **Modulares RPG-Charakter-Avatar-System (`AvatarConfig`, `CharacterAvatar.tsx`, `AvatarBuilderModal.tsx`):**
   - Neues Feld `users.avatar_config` (inkl. idempotenter Startup-Schemamigration in `backend/app/main.py`) sowie validiertes Pydantic-Schema `AvatarConfig` in `PATCH /api/v1/auth/me`, `UserOut`, `CampaignMemberOut`, `FeedEventOut` und `ChapterLeaderboardEntryOut`.
   - Mehrschichtiger, OTA-kompatibler `react-native-svg`-Charakter-Renderer (`CharacterAvatar.tsx`) und Optionskatalog (`frontend/src/types/avatar.ts`) mit neutraler **Geschlechter-/Stil-Auswahl** (`gender`: *Neutral*, *Feminin*, *Maskulin* — alle Frisuren & Kleidungsstücke frei kombinierbar), **5 Körpertypen** (`body_type`: *Schlank*, *Standard*, *Athletisch*, *Muskulös*, *Korpulenter* mit parametrischer Körper-, Kleidungs- & Rucksack-Geometrie) sowie unterschiedlichen Vektor-Grafiken und Farbpaletten für alle 9 Kategorien: **Kopf** (4 Formen + 6 Hauttöne), **Augenfarbe** (7 Farben), **Haare** (8 Frisuren + 8 Farben), **Kopfbedeckung** (7 Varianten + Farben), **Sonnenbrille** (6 Varianten + Farben), **Oberteil** (6 Varianten + Farben), **Hose** (6 Varianten + Farben), **Schuhe** (5 Varianten + Farben) und **Rucksack/Tasche** (6 Varianten + Farben).
@@ -49,6 +55,9 @@ Das Format orientiert sich an [Keep a Changelog](https://keepachangelog.com/de/1
 - **Erweiterte Backend-Tests:** 4 neue Integrationstests in `backend/tests/test_travel_quest.py` für Profil/Planungsphase/XP-Klassenwechsel, Wizard/Deep-Link, XP-Loot-Shop/Profil-Loot und den 70-Item-Loot-Katalog.
 
 ### Changed
+- **Persönliche Profil-Loots auf bis zu 3 Slots erhöht (`models.py`, `auth.py`, `loot.py`, `SettingsModal.tsx`, `LootScreen.tsx`):**
+  - Nutzer können nun bis zu **3 persönliche Wunsch-Loots** (`personal_loot_template_ids`, inkl. Startup-Migration & Abwärtskompatibilität zu `personal_loot_template_id`) im Profil-Wizard und im `SettingsModal` (Multi-Select-Katalog & einzelnes Entfernen) festlegen.
+  - Alle bis zu 3 Profil-Loots erscheinen im XP-Shop (`GET /api/v1/campaigns/{id}/loot/overview`) und können gezielt über `template_key` (`POST /api/v1/campaigns/{id}/loot/purchase`) erworben werden.
 - **Klassenauswahl aus Kampagnen-Erstellung entfernt (`CreateCampaignWizardModal.tsx`, `CampaignHubScreen.tsx`):**
   - Die Auswahl der Spielerklasse in Schritt 1 des Reise-Wizards wurde entfernt; beim Erstellen einer Kampagne wird automatisch die im Nutzerprofil hinterlegte Standardklasse (`default_class_id`, Fallback `map_ranger`) serverseitig verwendet.
 - **Vollständige Textanzeige ohne Abschneiden (app-weit):**

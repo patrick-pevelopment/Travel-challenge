@@ -176,6 +176,7 @@ export const LootScreen: React.FC<Props> = ({ campaignId }) => {
               await purchaseLoot(campaignId, {
                 source: loot.source,
                 loot_pool_id: loot.loot_pool_id || undefined,
+                template_key: loot.template_key || undefined,
               });
               await Promise.all([
                 queryClient.invalidateQueries({ queryKey: ["loot-overview", campaignId] }),
@@ -319,17 +320,17 @@ export const LootScreen: React.FC<Props> = ({ campaignId }) => {
       </View>
 
       {/* Personal Profile Loot Hint (if none selected yet) */}
-      {!user?.personal_loot && (
+      {(user?.personal_loots?.length ?? (user?.personal_loot ? 1 : 0)) === 0 && (
         <Pressable
           style={styles.personalHintCard}
           onPress={() => setSettingsOpen(true)}
         >
           <Text style={{ fontSize: 22 }}>⭐</Text>
           <View style={{ flex: 1 }}>
-            <Text style={styles.personalHintTitle}>Persönlichen Profil-Loot wählen</Text>
+            <Text style={styles.personalHintTitle}>Persönliche Profil-Loots wählen</Text>
             <Text style={styles.personalHintDesc}>
-              Lege im Profil 1 eigenen Lieblings-Loot aus dem Katalog fest – er erscheint dann hier
-              zusätzlich zum Reise-Pool.
+              Lege im Profil bis zu 3 eigene Lieblings-Loots aus dem Katalog fest – sie erscheinen
+              dann hier zusätzlich zum Reise-Pool.
             </Text>
           </View>
           <Text style={styles.personalHintArrow}>→</Text>

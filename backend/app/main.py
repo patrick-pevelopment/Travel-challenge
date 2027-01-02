@@ -29,8 +29,15 @@ def _ensure_schema_migrations(sync_conn) -> None:
             sync_conn.execute(text("ALTER TABLE users ADD COLUMN default_class_id VARCHAR(64)"))
         if "personal_loot_template_id" not in user_columns:
             sync_conn.execute(text("ALTER TABLE users ADD COLUMN personal_loot_template_id VARCHAR(96)"))
+        if "personal_loot_template_ids" not in user_columns:
+            sync_conn.execute(text("ALTER TABLE users ADD COLUMN personal_loot_template_ids TEXT"))
         if "avatar_config" not in user_columns:
             sync_conn.execute(text("ALTER TABLE users ADD COLUMN avatar_config TEXT"))
+        if "onboarding_completed" not in user_columns:
+            default_false = "FALSE" if is_postgres else "0"
+            sync_conn.execute(
+                text(f"ALTER TABLE users ADD COLUMN onboarding_completed BOOLEAN NOT NULL DEFAULT {default_false}")
+            )
 
     if "loot_templates" in table_names:
         lt_columns = {col["name"] for col in inspector.get_columns("loot_templates")}

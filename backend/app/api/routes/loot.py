@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import get_active_membership, get_campaign_or_404, require_campaign_admin
+from app.api.routes.auth import get_user_personal_loot_ids
 from app.api.routes.campaigns import (
     import_loot_packages_into_campaign,
     import_loot_templates_into_campaign,
@@ -211,11 +212,15 @@ async def get_loot_overview(
 
     available_loots: list[AvailableLootOut] = []
 
-    # 1. Personal profile loot (if configured in user's profile)
-    personal_tpl_id = member.user.personal_loot_template_id
-    if personal_tpl_id:
-        personal_tpl = await db.get(LootTemplate, personal_tpl_id)
-        if personal_tpl:
+    # 1. Personal profile loots (up to 3 configured in user's profile)
+    personal_tpl_ids = get_user_personal_loot_ids(member.user)
+    if personal_tpl_ids:
+        tpl_res = await db.execute(select(LootTemplate).where(LootTemplate.id.in_(personal_tpl_ids)))
+        tpl_by_id = {tpl.id: tpl for tpl in tpl_res.scalars().all()}
+        for personal_tpl_id in personal_tpl_ids:
+            personal_tpl = tpl_by_id.get(personal_tpl_id)
+            if not personal_tpl:
+                continue
             matched_personal = [
                 inv
                 for inv in inventory_items
@@ -321,12 +326,21 @@ async def purchase_loot(
         icon = pool_item.icon or "🎁"
         xp_cost = pool_item.xp_cost
     else:
-        personal_tpl_id = member.user.personal_loot_template_id
-        if not personal_tpl_id:
+        personal_tpl_ids = get_user_personal_loot_ids(member.user)
+        if not personal_tpl_ids:
             raise HTTPException(
                 status_code=400,
-                detail="Du hast noch keinen persönlichen Loot in deinem Profil hinterlegt.",
+                detail="Du hast noch keine persönlichen Loots in deinem Profil hinterlegt.",
             )
+        if payload.template_key:
+            if payload.template_key not in personal_tpl_ids:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Dieser Loot ist nicht in deinen persönlichen Profil-Loots hinterlegt.",
+                )
+            personal_tpl_id = payload.template_key
+        else:
+            personal_tpl_id = personal_tpl_ids[0]
         personal_tpl = await db.get(LootTemplate, personal_tpl_id)
         if not personal_tpl:
             raise HTTPException(

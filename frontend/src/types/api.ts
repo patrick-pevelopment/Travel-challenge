@@ -37,6 +37,9 @@ export interface UserOut {
   default_class_icon?: string | null;
   personal_loot_template_id?: string | null;
   personal_loot?: LootTemplateOut | null;
+  personal_loot_template_ids?: string[];
+  personal_loots?: LootTemplateOut[];
+  onboarding_completed?: boolean;
   created_at: string;
 }
 

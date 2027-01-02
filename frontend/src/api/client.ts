@@ -105,8 +105,10 @@ export async function updateMyUserProfile(payload: {
   display_name?: string;
   default_class_id?: string;
   personal_loot_template_id?: string;
+  personal_loot_template_ids?: string[];
   clear_personal_loot?: boolean;
   avatar_config?: AvatarConfig;
+  onboarding_completed?: boolean;
 }): Promise<UserOut> {
   const { data } = await api.patch<UserOut>("/auth/me", payload);
   return data;
@@ -558,7 +560,11 @@ export async function fetchLootOverview(campaignId: string): Promise<LootOvervie
 
 export async function purchaseLoot(
   campaignId: string,
-  payload: { source: "campaign_pool" | "personal_profile"; loot_pool_id?: string }
+  payload: {
+    source: "campaign_pool" | "personal_profile";
+    loot_pool_id?: string;
+    template_key?: string;
+  }
 ): Promise<LootPurchaseResponse> {
   const { data } = await api.post<LootPurchaseResponse>(
     `/campaigns/${campaignId}/loot/purchase`,

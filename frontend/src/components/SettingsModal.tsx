@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Constants from "expo-constants";
 import * as Updates from "expo-updates";
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -74,13 +74,36 @@ export const SettingsModal: React.FC = () => {
 
   const [savingClassId, setSavingClassId] = useState<string | null>(null);
   const [avatarBuilderOpen, setAvatarBuilderOpen] = useState(false);
+  const [nicknameDraft, setNicknameDraft] = useState(user?.display_name || "");
+  const [savingNickname, setSavingNickname] = useState(false);
   const [lootPickerOpen, setLootPickerOpen] = useState(false);
+  const [lootDraftIds, setLootDraftIds] = useState<string[]>([]);
   const [lootSearch, setLootSearch] = useState("");
   const [savingLoot, setSavingLoot] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [reloading, setReloading] = useState(false);
   const [updateReady, setUpdateReady] = useState(false);
   const [feedback, setFeedback] = useState<UpdateFeedback | null>(null);
+
+  const MAX_PERSONAL_LOOTS = 3;
+
+  useEffect(() => {
+    if (settingsOpen && user) {
+      setNicknameDraft(user.display_name || "");
+    }
+  }, [settingsOpen, user?.display_name]);
+
+  const currentPersonalLoots = useMemo(() => {
+    if (user?.personal_loots && user.personal_loots.length > 0) {
+      return user.personal_loots;
+    }
+    return user?.personal_loot ? [user.personal_loot] : [];
+  }, [user?.personal_loots, user?.personal_loot]);
+
+  const currentPersonalLootIds = useMemo(
+    () => currentPersonalLoots.map((item) => item.id),
+    [currentPersonalLoots]
+  );
 
   const classesQuery = useQuery({
     queryKey: ["rpg-classes"],
@@ -103,39 +126,70 @@ export const SettingsModal: React.FC = () => {
     );
   }, [lootCatalogQuery.data, lootSearch]);
 
-  const handleSelectPersonalLoot = async (templateId: string) => {
+  const handleSaveNickname = async () => {
+    if (!user || savingNickname) return;
+    const cleaned = nicknameDraft.trim();
+    if (!cleaned) {
+      Alert.alert("Hinweis", "Der Nickname darf nicht leer sein.");
+      return;
+    }
+    if (cleaned === user.display_name) return;
+    setSavingNickname(true);
+    try {
+      const updated = await updateMyUserProfile({ display_name: cleaned });
+      setUser(updated);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["campaigns"] }),
+        queryClient.invalidateQueries({ queryKey: ["campaign"] }),
+        queryClient.invalidateQueries({ queryKey: ["feed"] }),
+      ]);
+    } catch (err: any) {
+      Alert.alert(
+        "Fehler",
+        err?.response?.data?.detail || "Nickname konnte nicht gespeichert werden."
+      );
+    } finally {
+      setSavingNickname(false);
+    }
+  };
+
+  const handleToggleDraftLoot = (templateId: string) => {
+    setLootDraftIds((prev) => {
+      if (prev.includes(templateId)) {
+        return prev.filter((id) => id !== templateId);
+      }
+      if (prev.length >= MAX_PERSONAL_LOOTS) {
+        Alert.alert(
+          `Maximal ${MAX_PERSONAL_LOOTS} Profil-Loots`,
+          `Du kannst bis zu ${MAX_PERSONAL_LOOTS} persönliche Wunsch-Loots festlegen. Entferne zuerst einen anderen Loot.`
+        );
+        return prev;
+      }
+      return [...prev, templateId];
+    });
+  };
+
+  const handleSavePersonalLoots = async (nextIds: string[]) => {
     if (!user || savingLoot) return;
     setSavingLoot(true);
     try {
-      const updated = await updateMyUserProfile({ personal_loot_template_id: templateId });
+      const updated = await updateMyUserProfile({ personal_loot_template_ids: nextIds });
       setUser(updated);
       await queryClient.invalidateQueries({ queryKey: ["loot-overview"] });
       setLootPickerOpen(false);
     } catch (err: any) {
       Alert.alert(
         "Fehler",
-        err?.response?.data?.detail || "Persönlicher Loot konnte nicht gespeichert werden."
+        err?.response?.data?.detail || "Persönliche Loots konnten nicht gespeichert werden."
       );
     } finally {
       setSavingLoot(false);
     }
   };
 
-  const handleClearPersonalLoot = async () => {
-    if (!user || savingLoot) return;
-    setSavingLoot(true);
-    try {
-      const updated = await updateMyUserProfile({ clear_personal_loot: true });
-      setUser(updated);
-      await queryClient.invalidateQueries({ queryKey: ["loot-overview"] });
-    } catch (err: any) {
-      Alert.alert(
-        "Fehler",
-        err?.response?.data?.detail || "Persönlicher Loot konnte nicht entfernt werden."
-      );
-    } finally {
-      setSavingLoot(false);
-    }
+  const handleRemoveSinglePersonalLoot = async (templateId: string) => {
+    const remaining = currentPersonalLootIds.filter((id) => id !== templateId);
+    await handleSavePersonalLoots(remaining);
   };
 
   const handleSelectDefaultClass = async (classId: string) => {
@@ -294,6 +348,43 @@ export const SettingsModal: React.FC = () => {
                     <Text style={styles.logoutText}>Abmelden</Text>
                   </Pressable>
                 </View>
+
+                <View style={styles.nicknameSection}>
+                  <Text style={styles.nicknameLabel}>Nickname ändern</Text>
+                  <View style={styles.nicknameRow}>
+                    <TextInput
+                      style={styles.nicknameInput}
+                      value={nicknameDraft}
+                      onChangeText={setNicknameDraft}
+                      placeholder="Dein Nickname"
+                      placeholderTextColor={theme.colors.inkMuted}
+                      maxLength={120}
+                      returnKeyType="done"
+                      onSubmitEditing={handleSaveNickname}
+                    />
+                    <Pressable
+                      style={[
+                        styles.nicknameSaveBtn,
+                        (savingNickname ||
+                          !nicknameDraft.trim() ||
+                          nicknameDraft.trim() === user.display_name) &&
+                          styles.btnDisabled,
+                      ]}
+                      onPress={handleSaveNickname}
+                      disabled={
+                        savingNickname ||
+                        !nicknameDraft.trim() ||
+                        nicknameDraft.trim() === user.display_name
+                      }
+                    >
+                      {savingNickname ? (
+                        <ActivityIndicator size="small" color="#FFFFFF" />
+                      ) : (
+                        <Text style={styles.nicknameSaveText}>Speichern</Text>
+                      )}
+                    </Pressable>
+                  </View>
+                </View>
               </View>
             )}
 
@@ -384,41 +475,50 @@ export const SettingsModal: React.FC = () => {
               </View>
             )}
 
-            {/* Personal Profile Loot (1 Slot) */}
+            {/* Personal Profile Loots (up to 3 Slots) */}
             {user && (
               <View style={styles.card}>
                 <View>
-                  <Text style={styles.sectionTitle}>⭐ Persönlicher Profil-Loot (1 Slot)</Text>
+                  <Text style={styles.sectionTitle}>
+                    ⭐ Persönliche Profil-Loots ({currentPersonalLoots.length} / {MAX_PERSONAL_LOOTS} Slots)
+                  </Text>
                   <Text style={styles.hint}>
-                    Wähle 1 persönlichen Wunsch-Loot aus dem Katalog, der dir in jeder deiner Reisen
-                    zusätzlich zum Reise-Pool zum Erwerb mit XP zur Verfügung steht.
+                    Wähle bis zu {MAX_PERSONAL_LOOTS} persönliche Wunsch-Loots aus dem Katalog, die
+                    dir in jeder deiner Reisen zusätzlich zum Reise-Pool zum Erwerb mit XP zur
+                    Verfügung stehen.
                   </Text>
                 </View>
 
-                {user.personal_loot ? (
-                  <View style={styles.personalLootBox}>
-                    <Text style={styles.personalLootIcon}>
-                      {user.personal_loot.icon || "⭐"}
-                    </Text>
-                    <View style={{ flex: 1 }}>
-                      <View style={styles.classTitleRow}>
-                        <Text style={styles.classTitle}>{user.personal_loot.title}</Text>
-                        <View style={styles.lootCostPill}>
-                          <Text style={styles.lootCostPillText}>
-                            {user.personal_loot.xp_cost} XP
-                          </Text>
+                {currentPersonalLoots.length > 0 ? (
+                  <View style={styles.classList}>
+                    {currentPersonalLoots.map((loot) => (
+                      <View key={loot.id} style={styles.personalLootBox}>
+                        <Text style={styles.personalLootIcon}>{loot.icon || "⭐"}</Text>
+                        <View style={{ flex: 1 }}>
+                          <View style={styles.classTitleRow}>
+                            <Text style={styles.classTitle}>{loot.title}</Text>
+                            <View style={styles.lootCostPill}>
+                              <Text style={styles.lootCostPillText}>{loot.xp_cost} XP</Text>
+                            </View>
+                          </View>
+                          {!!loot.description && (
+                            <Text style={styles.classPerks}>{loot.description}</Text>
+                          )}
                         </View>
+                        <Pressable
+                          style={[styles.removeSlotBtn, savingLoot && styles.btnDisabled]}
+                          onPress={() => handleRemoveSinglePersonalLoot(loot.id)}
+                          disabled={savingLoot}
+                          hitSlop={8}
+                        >
+                          <Text style={styles.logoutText}>✕</Text>
+                        </Pressable>
                       </View>
-                      {!!user.personal_loot.description && (
-                        <Text style={styles.classPerks}>{user.personal_loot.description}</Text>
-                      )}
-                    </View>
+                    ))}
                   </View>
                 ) : (
                   <View style={styles.personalLootEmpty}>
-                    <Text style={styles.hint}>
-                      Noch kein persönlicher Loot gewählt.
-                    </Text>
+                    <Text style={styles.hint}>Noch keine persönlichen Loots gewählt.</Text>
                   </View>
                 )}
 
@@ -427,23 +527,17 @@ export const SettingsModal: React.FC = () => {
                     style={[styles.primaryBtn, { flex: 1 }, savingLoot && styles.btnDisabled]}
                     onPress={() => {
                       setLootSearch("");
+                      setLootDraftIds(currentPersonalLootIds);
                       setLootPickerOpen(true);
                     }}
                     disabled={savingLoot}
                   >
                     <Text style={styles.primaryBtnText}>
-                      {user.personal_loot ? "🎁 Loot ändern" : "🎁 Aus Katalog wählen"}
+                      {currentPersonalLoots.length > 0
+                        ? `🎁 Profil-Loots bearbeiten (${currentPersonalLoots.length}/${MAX_PERSONAL_LOOTS})`
+                        : "🎁 Aus Katalog wählen (bis zu 3)"}
                     </Text>
                   </Pressable>
-                  {user.personal_loot && (
-                    <Pressable
-                      style={[styles.removeLootBtn, savingLoot && styles.btnDisabled]}
-                      onPress={handleClearPersonalLoot}
-                      disabled={savingLoot}
-                    >
-                      <Text style={styles.logoutText}>Entfernen</Text>
-                    </Pressable>
-                  )}
                 </View>
               </View>
             )}
@@ -554,13 +648,18 @@ export const SettingsModal: React.FC = () => {
         <View style={styles.backdrop}>
           <View style={styles.sheet}>
             <View style={styles.header}>
-              <Text style={styles.title}>🎁 Loot-Katalog</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.title}>
+                  🎁 Loot-Katalog ({lootDraftIds.length}/{MAX_PERSONAL_LOOTS})
+                </Text>
+              </View>
               <Pressable
                 style={styles.closeBtn}
                 onPress={() => setLootPickerOpen(false)}
                 hitSlop={8}
+                disabled={savingLoot}
               >
-                <Text style={styles.closeText}>Schließen</Text>
+                <Text style={styles.closeText}>Abbrechen</Text>
               </Pressable>
             </View>
             <View style={{ paddingHorizontal: 16, paddingTop: 12 }}>
@@ -577,12 +676,17 @@ export const SettingsModal: React.FC = () => {
                 <ActivityIndicator color={theme.colors.primary} style={{ marginTop: 24 }} />
               ) : (
                 filteredCatalog.map((item) => {
-                  const isCurrent = user?.personal_loot_template_id === item.id;
+                  const isSelected = lootDraftIds.includes(item.id);
+                  const limitReached = !isSelected && lootDraftIds.length >= MAX_PERSONAL_LOOTS;
                   return (
                     <Pressable
                       key={item.id}
-                      style={[styles.classOption, isCurrent && styles.classOptionActive]}
-                      onPress={() => handleSelectPersonalLoot(item.id)}
+                      style={[
+                        styles.classOption,
+                        isSelected && styles.classOptionActive,
+                        limitReached && { opacity: 0.6 },
+                      ]}
+                      onPress={() => handleToggleDraftLoot(item.id)}
                       disabled={savingLoot}
                     >
                       <Text style={styles.classIcon}>{item.icon || "🎁"}</Text>
@@ -592,9 +696,9 @@ export const SettingsModal: React.FC = () => {
                           <View style={styles.lootCostPill}>
                             <Text style={styles.lootCostPillText}>{item.xp_cost} XP</Text>
                           </View>
-                          {isCurrent && (
+                          {isSelected && (
                             <View style={styles.activeBadge}>
-                              <Text style={styles.activeBadgeText}>Gewählt</Text>
+                              <Text style={styles.activeBadgeText}>✓ Gewählt</Text>
                             </View>
                           )}
                         </View>
@@ -607,6 +711,21 @@ export const SettingsModal: React.FC = () => {
                 })
               )}
             </ScrollView>
+            <View style={styles.pickerFooter}>
+              <Pressable
+                style={[styles.primaryBtn, savingLoot && styles.btnDisabled]}
+                onPress={() => handleSavePersonalLoots(lootDraftIds)}
+                disabled={savingLoot}
+              >
+                {savingLoot ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.primaryBtnText}>
+                    ✓ Auswahl speichern ({lootDraftIds.length}/{MAX_PERSONAL_LOOTS})
+                  </Text>
+                )}
+              </Pressable>
+            </View>
           </View>
         </View>
       </Modal>
@@ -968,5 +1087,62 @@ const styles = StyleSheet.create({
     backgroundColor: theme.colors.surface,
     color: theme.colors.ink,
     fontSize: 14,
+  },
+  nicknameSection: {
+    borderTopWidth: 1,
+    borderTopColor: theme.colors.border,
+    paddingTop: 10,
+    gap: 6,
+  },
+  nicknameLabel: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: theme.colors.inkMuted,
+  },
+  nicknameRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  nicknameInput: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    borderRadius: theme.radius.sm,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    backgroundColor: theme.colors.bg,
+    color: theme.colors.ink,
+    fontSize: 14,
+    fontWeight: "700",
+  },
+  nicknameSaveBtn: {
+    backgroundColor: theme.colors.primary,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: theme.radius.sm,
+    alignItems: "center",
+    justifyContent: "center",
+    minWidth: 92,
+  },
+  nicknameSaveText: {
+    color: "#FFFFFF",
+    fontWeight: "800",
+    fontSize: 13,
+  },
+  removeSlotBtn: {
+    backgroundColor: theme.colors.dangerSoft,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  pickerFooter: {
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    backgroundColor: theme.colors.surface,
+    borderTopWidth: 1,
+    borderTopColor: theme.colors.border,
   },
 });

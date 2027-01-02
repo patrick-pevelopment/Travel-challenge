@@ -1,3 +1,4 @@
+import json
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -22,14 +23,45 @@ from app.schemas.schemas import (
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
+MAX_PERSONAL_LOOTS = 3
+
+
+def get_user_personal_loot_ids(user: User) -> list[str]:
+    ids: list[str] = []
+    if user.personal_loot_template_ids is not None:
+        try:
+            parsed = json.loads(user.personal_loot_template_ids)
+            if isinstance(parsed, list):
+                ids = [str(item).strip() for item in parsed if isinstance(item, str) and item.strip()]
+        except (ValueError, TypeError):
+            ids = []
+    elif user.personal_loot_template_id:
+        ids = [user.personal_loot_template_id]
+
+    deduped: list[str] = []
+    for item in ids:
+        if item not in deduped:
+            deduped.append(item)
+        if len(deduped) >= MAX_PERSONAL_LOOTS:
+            break
+    return deduped
+
 
 async def _format_user_out(db: AsyncSession, user: User) -> UserOut:
     default_class = await db.get(PlayerClass, user.default_class_id) if user.default_class_id else None
-    personal_loot = (
-        await db.get(LootTemplate, user.personal_loot_template_id)
-        if user.personal_loot_template_id
-        else None
-    )
+    personal_ids = get_user_personal_loot_ids(user)
+    personal_loots: list[LootTemplateOut] = []
+    valid_ids: list[str] = []
+    if personal_ids:
+        res = await db.execute(select(LootTemplate).where(LootTemplate.id.in_(personal_ids)))
+        tpl_by_id = {tpl.id: tpl for tpl in res.scalars().all()}
+        for tpl_id in personal_ids:
+            tpl = tpl_by_id.get(tpl_id)
+            if tpl:
+                valid_ids.append(tpl.id)
+                personal_loots.append(LootTemplateOut.model_validate(tpl))
+
+    first_loot = personal_loots[0] if personal_loots else None
     return UserOut(
         id=user.id,
         email=user.email,
@@ -39,8 +71,11 @@ async def _format_user_out(db: AsyncSession, user: User) -> UserOut:
         default_class_id=user.default_class_id,
         default_class_name=default_class.name if default_class else None,
         default_class_icon=default_class.icon if default_class else None,
-        personal_loot_template_id=user.personal_loot_template_id,
-        personal_loot=LootTemplateOut.model_validate(personal_loot) if personal_loot else None,
+        personal_loot_template_id=valid_ids[0] if valid_ids else None,
+        personal_loot=first_loot,
+        personal_loot_template_ids=valid_ids,
+        personal_loots=personal_loots,
+        onboarding_completed=bool(user.onboarding_completed),
         created_at=user.created_at,
     )
 
@@ -142,14 +177,38 @@ async def update_me(
 
     if payload.clear_personal_loot:
         user.personal_loot_template_id = None
+        user.personal_loot_template_ids = json.dumps([])
+    elif payload.personal_loot_template_ids is not None:
+        deduped_ids: list[str] = []
+        for raw_id in payload.personal_loot_template_ids:
+            cleaned_id = raw_id.strip()
+            if cleaned_id and cleaned_id not in deduped_ids:
+                deduped_ids.append(cleaned_id)
+        if len(deduped_ids) > MAX_PERSONAL_LOOTS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Du kannst maximal {MAX_PERSONAL_LOOTS} persönliche Profil-Loots auswählen.",
+            )
+        if deduped_ids:
+            res = await db.execute(select(LootTemplate.id).where(LootTemplate.id.in_(deduped_ids)))
+            found_ids = {row[0] for row in res.all()}
+            missing = [tid for tid in deduped_ids if tid not in found_ids]
+            if missing:
+                raise HTTPException(status_code=400, detail="Ungültiger Loot aus dem Katalog.")
+        user.personal_loot_template_ids = json.dumps(deduped_ids)
+        user.personal_loot_template_id = deduped_ids[0] if deduped_ids else None
     elif payload.personal_loot_template_id is not None:
         lt = await db.get(LootTemplate, payload.personal_loot_template_id)
         if not lt:
             raise HTTPException(status_code=400, detail="Ungültiger Loot aus dem Katalog.")
         user.personal_loot_template_id = lt.id
+        user.personal_loot_template_ids = json.dumps([lt.id])
 
     if payload.avatar_config is not None:
         user.avatar_config = payload.avatar_config.to_json()
+
+    if payload.onboarding_completed is not None:
+        user.onboarding_completed = payload.onboarding_completed
 
     await db.commit()
     await db.refresh(user)

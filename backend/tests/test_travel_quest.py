@@ -1438,5 +1438,123 @@ async def test_character_avatar_customization_and_propagation(client):
     assert recap["leaderboard"][0]["avatar_config"] == custom_avatar
 
 
+@pytest.mark.asyncio
+async def test_profile_wizard_onboarding_and_three_personal_loots(client):
+    user = await _dev_login(client, "wizard-hero@example.com", "Initial Name")
+    assert user["user"]["onboarding_completed"] is False
+    assert user["user"]["personal_loot_template_ids"] == []
+    assert user["user"]["personal_loots"] == []
+
+    # Fetch catalog templates
+    catalog = (await client.get("/api/v1/rpg/loot-catalog", headers=user["headers"])).json()
+    assert len(catalog) >= 4
+    # Pick 4 low-cost templates for testing
+    sorted_cat = sorted(catalog, key=lambda x: x["xp_cost"])
+    pick3 = [item["id"] for item in sorted_cat[:3]]
+    pick4 = [item["id"] for item in sorted_cat[:4]]
+
+    # 1. Selecting 4 personal loots is rejected (max 3)
+    too_many = await client.patch(
+        "/api/v1/auth/me",
+        headers=user["headers"],
+        json={"personal_loot_template_ids": pick4},
+    )
+    assert too_many.status_code == 400
+
+    # 2. Complete profile wizard in one PATCH: nickname, avatar, default class, 3 personal loots, onboarding_completed
+    wizard_resp = await client.patch(
+        "/api/v1/auth/me",
+        headers=user["headers"],
+        json={
+            "display_name": "Wanderfuchs",
+            "default_class_id": "foodie_alchemist",
+            "personal_loot_template_ids": pick3,
+            "onboarding_completed": True,
+            "avatar_config": {
+                "gender": "neutral",
+                "body_type": "average",
+                "head_shape": "oval",
+                "skin_tone": "#F1C27D",
+                "eye_color": "#2563EB",
+                "hair_style": "short",
+                "hair_color": "#2C1E1A",
+                "headwear": "cap",
+                "headwear_color": "#C84B31",
+                "sunglasses": "none",
+                "sunglasses_color": "#1E293B",
+                "top_style": "hoodie",
+                "top_color": "#1F6F5B",
+                "pants_style": "jeans",
+                "pants_color": "#334155",
+                "shoes_style": "sneakers",
+                "shoes_color": "#1E293B",
+                "bag_style": "daypack",
+                "bag_color": "#C84B31",
+            },
+        },
+    )
+    assert wizard_resp.status_code == 200, wizard_resp.text
+    updated = wizard_resp.json()
+    assert updated["display_name"] == "Wanderfuchs"
+    assert updated["default_class_id"] == "foodie_alchemist"
+    assert updated["onboarding_completed"] is True
+    assert updated["personal_loot_template_ids"] == pick3
+    assert [item["id"] for item in updated["personal_loots"]] == pick3
+    assert updated["personal_loot_template_id"] == pick3[0]
+
+    # 3. Create & start campaign, earn XP, verify all 3 personal loots appear in overview and #2 can be purchased
+    camp = (
+        await client.post(
+            "/api/v1/campaigns",
+            headers=user["headers"],
+            json={"title": "3-Loot-Reise", "import_package_ids": []},
+        )
+    ).json()
+    cid = camp["id"]
+    await client.post(f"/api/v1/campaigns/{cid}/start", headers=user["headers"])
+
+    q = (
+        await client.post(
+            f"/api/v1/campaigns/{cid}/quests",
+            headers=user["headers"],
+            json={
+                "title": "Große XP-Quest",
+                "scope": "general",
+                "base_xp": 600,
+                "type_ids": ["foodie"],
+            },
+        )
+    ).json()
+    await client.post(
+        f"/api/v1/campaigns/{cid}/quests/{q['id']}/complete",
+        headers=user["headers"],
+        json={"note": "Geschafft!"},
+    )
+
+    overview = (
+        await client.get(f"/api/v1/campaigns/{cid}/loot/overview", headers=user["headers"])
+    ).json()
+    personal_in_shop = [l for l in overview["available_loots"] if l["source"] == "personal_profile"]
+    assert [l["template_key"] for l in personal_in_shop] == pick3
+
+    # Purchase the 2nd personal loot specifically
+    purchase_resp = await client.post(
+        f"/api/v1/campaigns/{cid}/loot/purchase",
+        headers=user["headers"],
+        json={"source": "personal_profile", "template_key": pick3[1]},
+    )
+    assert purchase_resp.status_code == 201, purchase_resp.text
+    assert purchase_resp.json()["item"]["template_key_snapshot"] == pick3[1]
+
+    # Purchasing a template_key that is NOT in the user's personal loots is rejected
+    bad_purchase = await client.post(
+        f"/api/v1/campaigns/{cid}/loot/purchase",
+        headers=user["headers"],
+        json={"source": "personal_profile", "template_key": pick4[3]},
+    )
+    assert bad_purchase.status_code == 400
+
+
+
 
 

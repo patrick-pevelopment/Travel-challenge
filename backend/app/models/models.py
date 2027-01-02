@@ -38,6 +38,8 @@ class User(Base):
     personal_loot_template_id: Mapped[Optional[str]] = mapped_column(
         String(96), ForeignKey("loot_templates.id", ondelete="SET NULL"), nullable=True
     )
+    personal_loot_template_ids: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    onboarding_completed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     devices: Mapped[list["UserDevice"]] = relationship(back_populates="user", cascade="all, delete-orphan")

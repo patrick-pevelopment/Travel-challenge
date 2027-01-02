@@ -71,60 +71,16 @@ const CATEGORIES: CategoryDef[] = [
   { id: "bag", icon: "🎒", label: "Rucksack/Tasche", previewMode: "upper" },
 ];
 
-interface Props {
-  visible: boolean;
-  initialConfig?: Partial<AvatarConfig> | null;
-  characterName?: string;
-  onClose: () => void;
-  onSaved?: (user: UserOut) => void;
+interface ContentProps {
+  value: AvatarConfig;
+  onChange: (next: AvatarConfig) => void;
 }
 
-export const AvatarBuilderModal: React.FC<Props> = ({
-  visible,
-  initialConfig,
-  characterName,
-  onClose,
-  onSaved,
-}) => {
-  const queryClient = useQueryClient();
-  const setUser = useAppStore((s) => s.setUser);
-
-  const [draft, setDraft] = useState<AvatarConfig>(() => mergeAvatarConfig(initialConfig));
+export const AvatarBuilderContent: React.FC<ContentProps> = ({ value, onChange }) => {
   const [activeCategory, setActiveCategory] = useState<CategoryId>("body");
-  const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    if (visible) {
-      setDraft(mergeAvatarConfig(initialConfig));
-      setActiveCategory("body");
-    }
-  }, [visible, initialConfig]);
-
-  const updateField = <K extends keyof AvatarConfig>(key: K, value: AvatarConfig[K]) => {
-    setDraft((prev) => ({ ...prev, [key]: value }));
-  };
-
-  const handleSave = async () => {
-    if (saving) return;
-    setSaving(true);
-    try {
-      const updated = await updateMyUserProfile({ avatar_config: draft });
-      setUser(updated);
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["campaign"] }),
-        queryClient.invalidateQueries({ queryKey: ["feed"] }),
-        queryClient.invalidateQueries({ queryKey: ["loot-overview"] }),
-      ]);
-      onSaved?.(updated);
-      onClose();
-    } catch (err: any) {
-      Alert.alert(
-        "Speichern fehlgeschlagen",
-        err?.response?.data?.detail || "Dein Avatar konnte nicht gespeichert werden."
-      );
-    } finally {
-      setSaving(false);
-    }
+  const updateField = <K extends keyof AvatarConfig>(key: K, fieldValue: AvatarConfig[K]) => {
+    onChange({ ...value, [key]: fieldValue });
   };
 
   const renderStyleGrid = <K extends keyof AvatarConfig>(
@@ -137,8 +93,8 @@ export const AvatarBuilderModal: React.FC<Props> = ({
       <Text style={styles.sectionLabel}>{title}</Text>
       <View style={styles.optionGrid}>
         {options.map((opt) => {
-          const selected = draft[field] === opt.id;
-          const previewCfg: AvatarConfig = { ...draft, [field]: opt.id };
+          const selected = value[field] === opt.id;
+          const previewCfg: AvatarConfig = { ...value, [field]: opt.id };
           return (
             <Pressable
               key={opt.id}
@@ -168,7 +124,7 @@ export const AvatarBuilderModal: React.FC<Props> = ({
     colors: ColorOption[],
     title: string
   ) => {
-    const activeHex = String(draft[field]).toLowerCase();
+    const activeHex = String(value[field]).toLowerCase();
     const activeLabel = colors.find((c) => c.hex.toLowerCase() === activeHex)?.label;
     return (
       <View style={styles.sectionBlock}>
@@ -219,7 +175,7 @@ export const AvatarBuilderModal: React.FC<Props> = ({
       case "eyes":
         return (
           <>
-            {draft.sunglasses !== "none" && (
+            {value.sunglasses !== "none" && (
               <View style={styles.infoNotice}>
                 <Text style={styles.infoNoticeText}>
                   Hinweis: Du trägst aktuell eine Sonnenbrille. Zum Betrachten der Augenfarbe kannst
@@ -231,9 +187,9 @@ export const AvatarBuilderModal: React.FC<Props> = ({
               <Text style={styles.sectionLabel}>Augenfarbe wählen</Text>
               <View style={styles.optionGrid}>
                 {EYE_COLOR_OPTIONS.map((col) => {
-                  const selected = draft.eye_color.toLowerCase() === col.hex.toLowerCase();
+                  const selected = value.eye_color.toLowerCase() === col.hex.toLowerCase();
                   const previewCfg: AvatarConfig = {
-                    ...draft,
+                    ...value,
                     eye_color: col.hex,
                     sunglasses: "none",
                   };
@@ -268,7 +224,7 @@ export const AvatarBuilderModal: React.FC<Props> = ({
         return (
           <>
             {renderStyleGrid("hair_style", HAIR_STYLE_OPTIONS, "portrait", "Frisur")}
-            {draft.hair_style !== "none" &&
+            {value.hair_style !== "none" &&
               renderColorPicker("hair_color", HAIR_COLOR_OPTIONS, "Haarfarbe")}
           </>
         );
@@ -276,8 +232,8 @@ export const AvatarBuilderModal: React.FC<Props> = ({
         return (
           <>
             {renderStyleGrid("headwear", HEADWEAR_OPTIONS, "portrait", "Kopfbedeckung")}
-            {draft.headwear !== "none" &&
-              draft.headwear !== "crown" &&
+            {value.headwear !== "none" &&
+              value.headwear !== "crown" &&
               renderColorPicker("headwear_color", CLOTHING_COLOR_OPTIONS, "Farbe")}
           </>
         );
@@ -285,7 +241,7 @@ export const AvatarBuilderModal: React.FC<Props> = ({
         return (
           <>
             {renderStyleGrid("sunglasses", SUNGLASSES_OPTIONS, "portrait", "Sonnenbrille")}
-            {draft.sunglasses !== "none" &&
+            {value.sunglasses !== "none" &&
               renderColorPicker("sunglasses_color", SUNGLASSES_COLOR_OPTIONS, "Rahmen & Tönung")}
           </>
         );
@@ -314,10 +270,123 @@ export const AvatarBuilderModal: React.FC<Props> = ({
         return (
           <>
             {renderStyleGrid("bag_style", BAG_STYLE_OPTIONS, "upper", "Rucksack & Tasche")}
-            {draft.bag_style !== "none" &&
+            {value.bag_style !== "none" &&
               renderColorPicker("bag_color", CLOTHING_COLOR_OPTIONS, "Farbe")}
           </>
         );
+    }
+  };
+
+  return (
+    <View style={{ flex: 1 }}>
+      {/* Live Full-Body Character Stage */}
+      <View style={styles.stageCard}>
+        <View style={styles.stageAvatarWrap}>
+          <CharacterAvatar config={value} mode="full" width={132} height={190} />
+        </View>
+        <View style={styles.stageSide}>
+          <View style={styles.portraitPreviewCard}>
+            <View style={styles.portraitCircle}>
+              <CharacterAvatar config={value} mode="portrait" width={54} height={54} />
+            </View>
+            <Text style={styles.portraitCaption}>Badge-Vorschau</Text>
+          </View>
+
+          <Pressable
+            style={styles.stageActionBtn}
+            onPress={() => onChange(createRandomAvatarConfig())}
+          >
+            <Text style={styles.stageActionText}>🎲 Zufällig</Text>
+          </Pressable>
+          <Pressable
+            style={[styles.stageActionBtn, styles.stageResetBtn]}
+            onPress={() => onChange(DEFAULT_AVATAR_CONFIG)}
+          >
+            <Text style={styles.stageResetText}>↺ Standard</Text>
+          </Pressable>
+        </View>
+      </View>
+
+      {/* Category Tabs */}
+      <View style={styles.tabsContainer}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.tabsScroll}
+        >
+          {CATEGORIES.map((cat) => {
+            const active = cat.id === activeCategory;
+            return (
+              <Pressable
+                key={cat.id}
+                style={[styles.tabPill, active && styles.tabPillActive]}
+                onPress={() => setActiveCategory(cat.id)}
+              >
+                <Text style={styles.tabIcon}>{cat.icon}</Text>
+                <Text style={[styles.tabText, active && styles.tabTextActive]}>
+                  {cat.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      </View>
+
+      {/* Active Category Controls */}
+      <ScrollView style={styles.optionsScroll} contentContainerStyle={styles.optionsContent}>
+        {renderCategoryContent()}
+      </ScrollView>
+    </View>
+  );
+};
+
+interface Props {
+  visible: boolean;
+  initialConfig?: Partial<AvatarConfig> | null;
+  characterName?: string;
+  onClose: () => void;
+  onSaved?: (user: UserOut) => void;
+}
+
+export const AvatarBuilderModal: React.FC<Props> = ({
+  visible,
+  initialConfig,
+  characterName,
+  onClose,
+  onSaved,
+}) => {
+  const queryClient = useQueryClient();
+  const setUser = useAppStore((s) => s.setUser);
+
+  const [draft, setDraft] = useState<AvatarConfig>(() => mergeAvatarConfig(initialConfig));
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (visible) {
+      setDraft(mergeAvatarConfig(initialConfig));
+    }
+  }, [visible, initialConfig]);
+
+  const handleSave = async () => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      const updated = await updateMyUserProfile({ avatar_config: draft });
+      setUser(updated);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["campaign"] }),
+        queryClient.invalidateQueries({ queryKey: ["feed"] }),
+        queryClient.invalidateQueries({ queryKey: ["loot-overview"] }),
+      ]);
+      onSaved?.(updated);
+      onClose();
+    } catch (err: any) {
+      Alert.alert(
+        "Speichern fehlgeschlagen",
+        err?.response?.data?.detail || "Dein Avatar konnte nicht gespeichert werden."
+      );
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -338,63 +407,7 @@ export const AvatarBuilderModal: React.FC<Props> = ({
             </Pressable>
           </View>
 
-          {/* Live Full-Body Character Stage */}
-          <View style={styles.stageCard}>
-            <View style={styles.stageAvatarWrap}>
-              <CharacterAvatar config={draft} mode="full" width={132} height={190} />
-            </View>
-            <View style={styles.stageSide}>
-              <View style={styles.portraitPreviewCard}>
-                <View style={styles.portraitCircle}>
-                  <CharacterAvatar config={draft} mode="portrait" width={54} height={54} />
-                </View>
-                <Text style={styles.portraitCaption}>Badge-Vorschau</Text>
-              </View>
-
-              <Pressable
-                style={styles.stageActionBtn}
-                onPress={() => setDraft(createRandomAvatarConfig())}
-              >
-                <Text style={styles.stageActionText}>🎲 Zufällig</Text>
-              </Pressable>
-              <Pressable
-                style={[styles.stageActionBtn, styles.stageResetBtn]}
-                onPress={() => setDraft(DEFAULT_AVATAR_CONFIG)}
-              >
-                <Text style={styles.stageResetText}>↺ Standard</Text>
-              </Pressable>
-            </View>
-          </View>
-
-          {/* Category Tabs */}
-          <View style={styles.tabsContainer}>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.tabsScroll}
-            >
-              {CATEGORIES.map((cat) => {
-                const active = cat.id === activeCategory;
-                return (
-                  <Pressable
-                    key={cat.id}
-                    style={[styles.tabPill, active && styles.tabPillActive]}
-                    onPress={() => setActiveCategory(cat.id)}
-                  >
-                    <Text style={styles.tabIcon}>{cat.icon}</Text>
-                    <Text style={[styles.tabText, active && styles.tabTextActive]}>
-                      {cat.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-          </View>
-
-          {/* Active Category Controls */}
-          <ScrollView style={styles.optionsScroll} contentContainerStyle={styles.optionsContent}>
-            {renderCategoryContent()}
-          </ScrollView>
+          <AvatarBuilderContent value={draft} onChange={setDraft} />
 
           {/* Sticky Footer */}
           <View style={styles.footer}>
