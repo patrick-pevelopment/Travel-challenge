@@ -8,6 +8,8 @@ Das Format orientiert sich an [Keep a Changelog](https://keepachangelog.com/de/1
 ## [Unreleased]
 
 ### Added
+- **Automatische native Android-EAS-Builds per Fingerprint-Workflow (`frontend/.eas/workflows/`):**
+  - Neue EAS-Workflows `ai-draft.yml` (Profil `development`), `develop.yml` (Profil `preview`) und `production.yml` (Profil `production`) nach Talumi-Vorbild: Prüfen bei nativen/Build-relevanten Änderungen (`app.json`, `eas.json`, `package.json`, Assets, `android/`/`ios/`) den Android-Fingerprint und starten automatisch einen neuen nativen Build, falls noch kein passender Build existiert (sonst OTA-Update).
 - **Optionale Story-Kapitel (Game-Story-Modus) inkl. Kapitel-Recap & Gruppen-Leaderboard (`CampaignChapter`, `ChapterRecapModal`):**
   - Neues Datenbankmodell `CampaignChapter` (`campaign_chapters`) mit sequentiellem Status (`LOCKED` → `ACTIVE` → `COMPLETED`), neues optionales Feld `chapter_id` an `Quest` und `FeedEvent`, neuer Feed-Event-Typ `chapter_completed` sowie idempotente Startup-Schemamigration in `backend/app/main.py`.
   - Neue API-Route `backend/app/api/routes/chapters.py` mit `GET/POST /api/v1/campaigns/{id}/chapters`, `PATCH/DELETE /api/v1/campaigns/{id}/chapters/{chapter_id}`, `POST /api/v1/campaigns/{id}/chapters/{chapter_id}/complete` (Admin-only) und `GET /api/v1/campaigns/{id}/chapters/{chapter_id}/recap`.
@@ -38,6 +40,7 @@ Das Format orientiert sich an [Keep a Changelog](https://keepachangelog.com/de/1
 - **Erweiterte Backend-Tests:** 4 neue Integrationstests in `backend/tests/test_travel_quest.py` für Profil/Planungsphase/XP-Klassenwechsel, Wizard/Deep-Link, XP-Loot-Shop/Profil-Loot und den 70-Item-Loot-Katalog.
 
 ### Changed
+- **Standalone-APK für `ai-draft` (`frontend/eas.json`):** `developmentClient: true` im `development`-Profil entfernt, sodass `ai-draft`-Builds direkt als eigenständiges internes Android-APK installierbar sind.
 - **Weltweites Reise-RPG-Branding:** Neutralisierung rein Japan-spezifischer Texte, Icons und Gear-Badges (`map`, `globe`, Standardklasse `map_ranger`, Tab-Umbenennung „Polaroids“ → „Reise-Feed“, Theme-Kommentare).
 - **Admin-Screen erweitert:** Zusätzliche Bereiche zum Starten geplanter Reisen, Teilen von Einladungslinks, Importieren von Loot-Paketen und einzelnen Katalog-Loots sowie Erstellen eigener Loots mit XP-Kosten, Scope und Ortsbezug.
 - **Idempotentes Seeding erweitert:** `seed_initial_data` aktualisiert bestehende Quest-Typen, Spielerklassen, Loot-Pakete und Loot-Templates zuverlässig bei jedem Start.

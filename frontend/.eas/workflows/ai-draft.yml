@@ -1,0 +1,53 @@
+name: AI Draft (Android APK / OTA Update)
+
+on:
+  push:
+    branches:
+      - ai-draft
+    # Reine JS/UI-Updates laufen schnell ueber GitHub Actions (.github/workflows/deploy-frontend-ota.yml).
+    # EAS Workflows laufen nur noch bei nativen/Build-relevanten Aenderungen (spart das EAS-Kontingent).
+    paths:
+      - 'frontend/app.json'
+      - 'frontend/eas.json'
+      - 'frontend/google-services.json'
+      - 'frontend/GoogleService-Info.plist'
+      - 'frontend/package.json'
+      - 'frontend/package-lock.json'
+      - 'frontend/assets/icon.png'
+      - 'frontend/assets/splash-icon.png'
+      - 'frontend/assets/android-icon-*.png'
+      - 'frontend/android/**'
+      - 'frontend/ios/**'
+
+jobs:
+  fingerprint:
+    name: Compute Fingerprint
+    type: fingerprint
+
+  get_android_build:
+    name: Check Existing Android Build
+    needs: [fingerprint]
+    type: get-build
+    params:
+      fingerprint_hash: ${{ needs.fingerprint.outputs.android_fingerprint_hash }}
+      platform: android
+      profile: development
+
+  build_android:
+    name: Build Android APK (ai-draft)
+    needs: [get_android_build]
+    if: ${{ !needs.get_android_build.outputs.build_id }}
+    type: build
+    params:
+      platform: android
+      profile: development
+
+  publish_update:
+    name: Publish EAS Update (ai-draft)
+    needs: [get_android_build]
+    if: ${{ needs.get_android_build.outputs.build_id }}
+    type: update
+    environment: development
+    params:
+      branch: ai-draft
+      platform: android

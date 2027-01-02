@@ -156,9 +156,10 @@ Dieses Dokument beschreibt den aktuellen Funktionsumfang und alle technischen As
 
 ## 10. Deployment, CI/CD, Migrationen & Tests
 
-- **CI/CD Workflows (`.github/workflows/`):**
+- **CI/CD Workflows (`.github/workflows/` & `frontend/.eas/workflows/`):**
   - `deploy-backend.yml`: Automatisches Bauen und Deployen des FastAPI-Backends auf Google Cloud Run.
-  - `deploy-frontend-ota.yml`: Automatisches Veröffentlichen von Expo EAS OTA-Updates.
+  - `deploy-frontend-ota.yml`: Automatisches Veröffentlichen von Expo EAS OTA-Updates für reine JS/UI-Änderungen (`ai-draft`, `develop`, `main`).
+  - `frontend/.eas/workflows/` (`ai-draft.yml`, `develop.yml`, `production.yml`): Automatische native Android-EAS-Builds per Fingerprint-Prüfung (`fingerprint` → `get-build` → `build` bzw. Fallback `update`), ausgelöst bei nativen/Build-relevanten Änderungen (`app.json`, `eas.json`, `package.json`, Assets, `android/`/`ios/`). Das `development`-Profil erzeugt dabei ein eigenständiges internes Android-APK für den Channel `ai-draft`.
 - **Datenbank-Lifecycle (`backend/app/main.py`, `backend/app/services/seed.py`):**
   - Automatische Tabellenerstellung (`Base.metadata.create_all`) sowie idempotente Startup-Schemamigrationen (`_ensure_schema_migrations`) für neue Spalten und PostgreSQL-Check-Constraints.
   - Idempotentes Seeding von Quest-Typen, Spielerklassen, Perks, Quest-Paketen, Loot-Paketen und Loot-Katalog beim Serverstart.
