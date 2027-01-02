@@ -1,0 +1,543 @@
+import Constants from "expo-constants";
+import * as Updates from "expo-updates";
+import React, { useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  View,
+} from "react-native";
+import { API_BASE_URL } from "../api/client";
+import { useAppStore } from "../store/useAppStore";
+import { theme } from "../theme";
+
+type UpdateStatusTone = "neutral" | "info" | "success" | "warning" | "error";
+
+interface UpdateFeedback {
+  tone: UpdateStatusTone;
+  message: string;
+  checkedAt?: string;
+}
+
+function formatDateTime(date: Date | null | undefined): string {
+  if (!date) return "–";
+  try {
+    return date.toLocaleString("de-DE", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return date.toISOString();
+  }
+}
+
+function formatTimeNow(): string {
+  return new Date().toLocaleTimeString("de-DE", {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+}
+
+function formatShortId(id: string | null | undefined): string {
+  if (!id) return "Eingebetteter Build";
+  return id.length > 16 ? `${id.slice(0, 8)}…${id.slice(-6)}` : id;
+}
+
+export const SettingsModal: React.FC = () => {
+  const user = useAppStore((s) => s.user);
+  const developerMode = useAppStore((s) => s.developerMode);
+  const settingsOpen = useAppStore((s) => s.settingsOpen);
+  const setDeveloperMode = useAppStore((s) => s.setDeveloperMode);
+  const setSettingsOpen = useAppStore((s) => s.setSettingsOpen);
+  const logout = useAppStore((s) => s.logout);
+
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [reloading, setReloading] = useState(false);
+  const [updateReady, setUpdateReady] = useState(false);
+  const [feedback, setFeedback] = useState<UpdateFeedback | null>(null);
+
+  const appVersion = Constants.expoConfig?.version || "1.0.0";
+  const runtimeVersion = Updates.runtimeVersion || appVersion;
+  const channel = Updates.channel || (__DEV__ ? "development (lokal)" : "Nicht gesetzt");
+  const updatesSupported = Platform.OS !== "web" && !__DEV__ && Updates.isEnabled;
+
+  const updateSourceLabel = !Updates.isEnabled
+    ? "Deaktiviert (Dev / Expo Go)"
+    : Updates.isEmbeddedLaunch
+      ? "Eingebetteter Build"
+      : "Expo OTA-Update";
+
+  const handleApplyUpdate = async () => {
+    setReloading(true);
+    try {
+      await Updates.reloadAsync();
+    } catch (err: any) {
+      setReloading(false);
+      setFeedback({
+        tone: "error",
+        message: `Neustart fehlgeschlagen: ${err?.message || "Unbekannter Fehler"}`,
+        checkedAt: formatTimeNow(),
+      });
+    }
+  };
+
+  const handleCheckAndFetchUpdate = async () => {
+    if (!updatesSupported) {
+      setFeedback({
+        tone: "warning",
+        message:
+          Platform.OS === "web"
+            ? "Expo OTA-Updates sind im Web nicht verfügbar."
+            : "Expo OTA-Updates sind im lokalen Dev-Modus / Expo Go deaktiviert. In einem EAS Preview- oder Production-Build kannst du hier direkt Updates abrufen.",
+        checkedAt: formatTimeNow(),
+      });
+      return;
+    }
+
+    setCheckingUpdate(true);
+    setFeedback({
+      tone: "info",
+      message: "Suche nach neuen Expo-Updates…",
+    });
+
+    try {
+      const checkResult = await Updates.checkForUpdateAsync();
+
+      if (!checkResult.isAvailable && !checkResult.isRollBackToEmbedded) {
+        setUpdateReady(false);
+        setFeedback({
+          tone: "success",
+          message: "Du nutzt bereits die aktuellste Expo-Version.",
+          checkedAt: formatTimeNow(),
+        });
+        return;
+      }
+
+      setFeedback({
+        tone: "info",
+        message: checkResult.isRollBackToEmbedded
+          ? "Rollback auf eingebettete Version gefunden – wird geladen…"
+          : "Neues Expo-Update gefunden – wird heruntergeladen…",
+      });
+
+      const fetchResult = await Updates.fetchUpdateAsync();
+
+      if (fetchResult.isNew || fetchResult.isRollBackToEmbedded) {
+        setUpdateReady(true);
+        setFeedback({
+          tone: "success",
+          message: "Neues Expo-Update wurde heruntergeladen und ist bereit zum Neustart.",
+          checkedAt: formatTimeNow(),
+        });
+
+        Alert.alert(
+          "Update geladen",
+          "Das neueste Expo-Update wurde heruntergeladen. Möchtest du die App jetzt neu starten, um es zu aktivieren?",
+          [
+            { text: "Später", style: "cancel" },
+            {
+              text: "Jetzt neu starten",
+              onPress: () => {
+                handleApplyUpdate();
+              },
+            },
+          ]
+        );
+      } else {
+        setUpdateReady(false);
+        setFeedback({
+          tone: "success",
+          message: "Kein neueres Update zum Herunterladen vorhanden.",
+          checkedAt: formatTimeNow(),
+        });
+      }
+    } catch (err: any) {
+      setFeedback({
+        tone: "error",
+        message: `Update-Prüfung fehlgeschlagen: ${err?.message || "Bitte Internetverbindung prüfen."}`,
+        checkedAt: formatTimeNow(),
+      });
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
+
+  return (
+    <Modal
+      visible={settingsOpen}
+      animationType="slide"
+      transparent
+      onRequestClose={() => setSettingsOpen(false)}
+    >
+      <View style={styles.backdrop}>
+        <View style={styles.sheet}>
+          <View style={styles.header}>
+            <Text style={styles.title}>⚙️ Einstellungen</Text>
+            <Pressable
+              style={styles.closeBtn}
+              onPress={() => setSettingsOpen(false)}
+              hitSlop={8}
+            >
+              <Text style={styles.closeText}>Fertig</Text>
+            </Pressable>
+          </View>
+
+          <ScrollView contentContainerStyle={styles.content}>
+            {/* Account Card */}
+            {user && (
+              <View style={styles.card}>
+                <Text style={styles.sectionTitle}>Konto</Text>
+                <View style={styles.accountRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.accountName}>{user.display_name}</Text>
+                    <Text style={styles.hint}>{user.email}</Text>
+                  </View>
+                  <Pressable style={styles.logoutBtn} onPress={logout}>
+                    <Text style={styles.logoutText}>Abmelden</Text>
+                  </Pressable>
+                </View>
+              </View>
+            )}
+
+            {/* Developer Mode Toggle */}
+            <View style={styles.card}>
+              <View style={styles.switchRow}>
+                <View style={{ flex: 1, paddingRight: 12 }}>
+                  <Text style={styles.cardTitle}>🛠️ Developer Mode</Text>
+                  <Text style={styles.hint}>
+                    Zeigt die aktuelle App-Version, Build-Infos und erlaubt das manuelle Laden von
+                    Expo-Updates.
+                  </Text>
+                </View>
+                <Switch
+                  value={developerMode}
+                  onValueChange={(val) => {
+                    setDeveloperMode(val);
+                  }}
+                  trackColor={{ false: theme.colors.border, true: theme.colors.primarySoft }}
+                  thumbColor={developerMode ? theme.colors.primary : "#FFFFFF"}
+                />
+              </View>
+            </View>
+
+            {/* Developer Mode Details */}
+            {developerMode && (
+              <View style={[styles.card, styles.devCard]}>
+                <View style={styles.devHeaderRow}>
+                  <Text style={styles.cardTitle}>📦 Version & Expo Updates</Text>
+                  <View style={styles.versionBadge}>
+                    <Text style={styles.versionBadgeText}>v{appVersion}</Text>
+                  </View>
+                </View>
+
+                <View style={styles.infoList}>
+                  <InfoRow label="App-Version" value={appVersion} />
+                  <InfoRow label="Runtime-Version" value={runtimeVersion} />
+                  <InfoRow label="Expo-Channel" value={channel} />
+                  <InfoRow label="Quelle" value={updateSourceLabel} />
+                  <InfoRow label="Update-ID" value={formatShortId(Updates.updateId)} mono />
+                  <InfoRow label="Update-Stand" value={formatDateTime(Updates.createdAt)} />
+                  <InfoRow label="API-Endpunkt" value={API_BASE_URL} mono isLast />
+                </View>
+
+                {feedback && (
+                  <View style={[styles.statusBox, statusToneStyles[feedback.tone]]}>
+                    <Text style={[styles.statusText, statusTextToneStyles[feedback.tone]]}>
+                      {feedback.message}
+                    </Text>
+                    {feedback.checkedAt && (
+                      <Text style={styles.statusMeta}>Stand: {feedback.checkedAt}</Text>
+                    )}
+                  </View>
+                )}
+
+                <Pressable
+                  style={[styles.primaryBtn, checkingUpdate && styles.btnDisabled]}
+                  onPress={handleCheckAndFetchUpdate}
+                  disabled={checkingUpdate || reloading}
+                >
+                  {checkingUpdate ? (
+                    <View style={styles.btnLoadingRow}>
+                      <ActivityIndicator size="small" color="#FFFFFF" />
+                      <Text style={styles.primaryBtnText}>Prüfe Expo-Updates…</Text>
+                    </View>
+                  ) : (
+                    <Text style={styles.primaryBtnText}>🔄 Nach Expo-Updates suchen</Text>
+                  )}
+                </Pressable>
+
+                {updateReady && (
+                  <Pressable
+                    style={[styles.reloadBtn, reloading && styles.btnDisabled]}
+                    onPress={handleApplyUpdate}
+                    disabled={reloading}
+                  >
+                    {reloading ? (
+                      <ActivityIndicator size="small" color="#FFFFFF" />
+                    ) : (
+                      <Text style={styles.primaryBtnText}>
+                        🚀 Update jetzt anwenden (Neustart)
+                      </Text>
+                    )}
+                  </Pressable>
+                )}
+              </View>
+            )}
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
+  );
+};
+
+const InfoRow: React.FC<{ label: string; value: string; mono?: boolean; isLast?: boolean }> = ({
+  label,
+  value,
+  mono,
+  isLast,
+}) => (
+  <View style={[styles.infoRow, isLast && styles.infoRowLast]}>
+    <Text style={styles.infoLabel}>{label}</Text>
+    <Text style={[styles.infoValue, mono && styles.monoText]} numberOfLines={1} ellipsizeMode="middle">
+      {value}
+    </Text>
+  </View>
+);
+
+const statusToneStyles = StyleSheet.create({
+  neutral: {
+    backgroundColor: theme.colors.bg,
+    borderColor: theme.colors.border,
+  },
+  info: {
+    backgroundColor: theme.colors.coopSoft,
+    borderColor: theme.colors.coop,
+  },
+  success: {
+    backgroundColor: theme.colors.accentSoft,
+    borderColor: theme.colors.accent,
+  },
+  warning: {
+    backgroundColor: theme.colors.goldSoft,
+    borderColor: theme.colors.gold,
+  },
+  error: {
+    backgroundColor: theme.colors.dangerSoft,
+    borderColor: theme.colors.danger,
+  },
+});
+
+const statusTextToneStyles = StyleSheet.create({
+  neutral: { color: theme.colors.ink },
+  info: { color: theme.colors.coop },
+  success: { color: theme.colors.accent },
+  warning: { color: theme.colors.ink },
+  error: { color: theme.colors.danger },
+});
+
+const styles = StyleSheet.create({
+  backdrop: {
+    flex: 1,
+    backgroundColor: "rgba(24, 34, 47, 0.55)",
+    justifyContent: "flex-end",
+  },
+  sheet: {
+    backgroundColor: theme.colors.bg,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    maxHeight: "88%",
+    overflow: "hidden",
+  },
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 20,
+    paddingVertical: 16,
+    backgroundColor: theme.colors.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: theme.colors.border,
+  },
+  title: {
+    fontSize: 19,
+    fontWeight: "900",
+    color: theme.colors.ink,
+  },
+  closeBtn: {
+    backgroundColor: theme.colors.surfaceAlt,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: theme.radius.pill,
+  },
+  closeText: {
+    color: theme.colors.ink,
+    fontWeight: "800",
+    fontSize: 13,
+  },
+  content: {
+    padding: 16,
+    paddingBottom: 32,
+    gap: 14,
+  },
+  card: {
+    backgroundColor: theme.colors.surface,
+    borderRadius: theme.radius.md,
+    padding: 15,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    gap: 12,
+  },
+  devCard: {
+    borderColor: theme.colors.primary,
+  },
+  sectionTitle: {
+    fontSize: 12,
+    fontWeight: "800",
+    color: theme.colors.inkMuted,
+    textTransform: "uppercase",
+    letterSpacing: 0.5,
+  },
+  cardTitle: {
+    fontSize: 15.5,
+    fontWeight: "900",
+    color: theme.colors.ink,
+  },
+  hint: {
+    fontSize: 12.5,
+    color: theme.colors.inkMuted,
+    marginTop: 2,
+    lineHeight: 17,
+  },
+  accountRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  accountName: {
+    fontSize: 15,
+    fontWeight: "800",
+    color: theme.colors.ink,
+  },
+  logoutBtn: {
+    backgroundColor: theme.colors.dangerSoft,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: theme.radius.pill,
+  },
+  logoutText: {
+    color: theme.colors.danger,
+    fontWeight: "800",
+    fontSize: 12.5,
+  },
+  switchRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  devHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  versionBadge: {
+    backgroundColor: theme.colors.primarySoft,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: theme.radius.pill,
+  },
+  versionBadgeText: {
+    color: theme.colors.primary,
+    fontWeight: "900",
+    fontSize: 12.5,
+  },
+  infoList: {
+    backgroundColor: theme.colors.bg,
+    borderRadius: theme.radius.sm,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+  },
+  infoRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingVertical: 7,
+    gap: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: theme.colors.border,
+  },
+  infoRowLast: {
+    borderBottomWidth: 0,
+  },
+  infoLabel: {
+    fontSize: 12.5,
+    fontWeight: "700",
+    color: theme.colors.inkMuted,
+  },
+  infoValue: {
+    flex: 1,
+    textAlign: "right",
+    fontSize: 12.5,
+    fontWeight: "800",
+    color: theme.colors.ink,
+  },
+  monoText: {
+    fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace",
+    fontSize: 11.5,
+  },
+  statusBox: {
+    borderWidth: 1,
+    borderRadius: theme.radius.sm,
+    padding: 11,
+    gap: 4,
+  },
+  statusText: {
+    fontSize: 12.5,
+    fontWeight: "700",
+    lineHeight: 18,
+  },
+  statusMeta: {
+    fontSize: 11,
+    color: theme.colors.inkMuted,
+    fontWeight: "600",
+  },
+  primaryBtn: {
+    backgroundColor: theme.colors.primary,
+    paddingVertical: 13,
+    paddingHorizontal: 14,
+    borderRadius: theme.radius.pill,
+    alignItems: "center",
+  },
+  reloadBtn: {
+    backgroundColor: theme.colors.accent,
+    paddingVertical: 13,
+    paddingHorizontal: 14,
+    borderRadius: theme.radius.pill,
+    alignItems: "center",
+  },
+  btnDisabled: {
+    opacity: 0.65,
+  },
+  btnLoadingRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  primaryBtnText: {
+    color: "#FFFFFF",
+    fontWeight: "800",
+    fontSize: 13.5,
+  },
+});

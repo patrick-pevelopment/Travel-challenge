@@ -5,22 +5,23 @@ import { setAuthToken } from "../api/client";
 import type { UserOut } from "../types/api";
 
 const TOKEN_KEY = "travel_quest_jwt";
+const DEV_MODE_KEY = "travel_quest_developer_mode";
 
-async function saveToken(token: string | null) {
+async function saveStorageItem(key: string, value: string | null) {
   if (Platform.OS === "web") {
-    if (token) localStorage.setItem(TOKEN_KEY, token);
-    else localStorage.removeItem(TOKEN_KEY);
+    if (value !== null) localStorage.setItem(key, value);
+    else localStorage.removeItem(key);
     return;
   }
-  if (token) await SecureStore.setItemAsync(TOKEN_KEY, token);
-  else await SecureStore.deleteItemAsync(TOKEN_KEY);
+  if (value !== null) await SecureStore.setItemAsync(key, value);
+  else await SecureStore.deleteItemAsync(key);
 }
 
-async function loadToken(): Promise<string | null> {
+async function loadStorageItem(key: string): Promise<string | null> {
   if (Platform.OS === "web") {
-    return localStorage.getItem(TOKEN_KEY);
+    return localStorage.getItem(key);
   }
-  return SecureStore.getItemAsync(TOKEN_KEY);
+  return SecureStore.getItemAsync(key);
 }
 
 interface AppState {
@@ -28,11 +29,15 @@ interface AppState {
   user: UserOut | null;
   activeCampaignId: string | null;
   pendingSyncCount: number;
+  developerMode: boolean;
+  settingsOpen: boolean;
   hydrated: boolean;
   setSession: (token: string, user: UserOut) => Promise<void>;
   setUser: (user: UserOut) => void;
   setActiveCampaignId: (id: string | null) => void;
   setPendingSyncCount: (count: number) => void;
+  setDeveloperMode: (enabled: boolean) => Promise<void>;
+  setSettingsOpen: (open: boolean) => void;
   hydrate: () => Promise<string | null>;
   logout: () => Promise<void>;
 }
@@ -42,11 +47,13 @@ export const useAppStore = create<AppState>((set) => ({
   user: null,
   activeCampaignId: null,
   pendingSyncCount: 0,
+  developerMode: false,
+  settingsOpen: false,
   hydrated: false,
 
   setSession: async (token, user) => {
     setAuthToken(token);
-    await saveToken(token);
+    await saveStorageItem(TOKEN_KEY, token);
     set({ token, user });
   },
 
@@ -56,16 +63,30 @@ export const useAppStore = create<AppState>((set) => ({
 
   setPendingSyncCount: (count) => set({ pendingSyncCount: count }),
 
+  setDeveloperMode: async (enabled) => {
+    set({ developerMode: enabled });
+    await saveStorageItem(DEV_MODE_KEY, enabled ? "true" : "false");
+  },
+
+  setSettingsOpen: (open) => set({ settingsOpen: open }),
+
   hydrate: async () => {
-    const token = await loadToken();
+    const [token, devModeRaw] = await Promise.all([
+      loadStorageItem(TOKEN_KEY),
+      loadStorageItem(DEV_MODE_KEY),
+    ]);
     setAuthToken(token);
-    set({ token, hydrated: true });
+    set({
+      token,
+      developerMode: devModeRaw === "true",
+      hydrated: true,
+    });
     return token;
   },
 
   logout: async () => {
     setAuthToken(null);
-    await saveToken(null);
-    set({ token: null, user: null, activeCampaignId: null });
+    await saveStorageItem(TOKEN_KEY, null);
+    set({ token: null, user: null, activeCampaignId: null, settingsOpen: false });
   },
 }));

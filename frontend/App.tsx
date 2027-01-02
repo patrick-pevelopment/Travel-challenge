@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { fetchCampaignDetail, fetchMe } from "./src/api/client";
+import { SettingsModal } from "./src/components/SettingsModal";
 import { flushSyncQueue } from "./src/offline/syncManager";
 import { AdminScreen } from "./src/screens/AdminScreen";
 import { CampaignHubScreen } from "./src/screens/CampaignHubScreen";
@@ -28,6 +29,7 @@ type TabKey = "quests" | "feed" | "loot" | "admin";
 const CampaignShell: React.FC<{ campaignId: string }> = ({ campaignId }) => {
   const [activeTab, setActiveTab] = useState<TabKey>("quests");
   const setActiveCampaignId = useAppStore((s) => s.setActiveCampaignId);
+  const setSettingsOpen = useAppStore((s) => s.setSettingsOpen);
 
   const campaignQuery = useQuery({
     queryKey: ["campaign", campaignId],
@@ -55,10 +57,19 @@ const CampaignShell: React.FC<{ campaignId: string }> = ({ campaignId }) => {
             {campaignQuery.data?.title || "Travel Quest"}
           </Text>
         </View>
-        <View style={styles.xpPill}>
-          <Text style={styles.xpPillText}>
-            Lv.{campaignQuery.data?.my_membership.current_level ?? 1}
-          </Text>
+        <View style={styles.headerRight}>
+          <View style={styles.xpPill}>
+            <Text style={styles.xpPillText}>
+              Lv.{campaignQuery.data?.my_membership.current_level ?? 1}
+            </Text>
+          </View>
+          <Pressable
+            onPress={() => setSettingsOpen(true)}
+            style={styles.settingsBtn}
+            accessibilityLabel="Einstellungen öffnen"
+          >
+            <Text style={styles.settingsBtnText}>⚙️</Text>
+          </Pressable>
         </View>
       </View>
 
@@ -150,10 +161,20 @@ const RootRouter: React.FC = () => {
   }
 
   if (!activeCampaignId) {
-    return <CampaignHubScreen />;
+    return (
+      <>
+        <CampaignHubScreen />
+        <SettingsModal />
+      </>
+    );
   }
 
-  return <CampaignShell campaignId={activeCampaignId} />;
+  return (
+    <>
+      <CampaignShell campaignId={activeCampaignId} />
+      <SettingsModal />
+    </>
+  );
 };
 
 export default function App() {
@@ -185,6 +206,11 @@ const styles = StyleSheet.create({
   backBtn: { paddingVertical: 4, paddingRight: 8 },
   backText: { fontWeight: "800", color: theme.colors.primary, fontSize: 13.5 },
   headerTitle: { fontWeight: "900", fontSize: 16.5, color: theme.colors.ink },
+  headerRight: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
   xpPill: {
     backgroundColor: theme.colors.accentSoft,
     paddingHorizontal: 10,
@@ -192,6 +218,15 @@ const styles = StyleSheet.create({
     borderRadius: theme.radius.pill,
   },
   xpPillText: { fontWeight: "800", color: theme.colors.accent, fontSize: 12 },
+  settingsBtn: {
+    backgroundColor: theme.colors.surfaceAlt,
+    width: 30,
+    height: 30,
+    borderRadius: theme.radius.pill,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  settingsBtnText: { fontSize: 15 },
   tabBar: {
     flexDirection: "row",
     backgroundColor: theme.colors.surface,

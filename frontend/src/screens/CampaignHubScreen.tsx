@@ -25,6 +25,7 @@ import { theme } from "../theme";
 export const CampaignHubScreen: React.FC = () => {
   const user = useAppStore((s) => s.user);
   const setActiveCampaignId = useAppStore((s) => s.setActiveCampaignId);
+  const setSettingsOpen = useAppStore((s) => s.setSettingsOpen);
   const logout = useAppStore((s) => s.logout);
   const queryClient = useQueryClient();
 
@@ -120,13 +121,22 @@ export const CampaignHubScreen: React.FC = () => {
   return (
     <View style={styles.container}>
       <View style={styles.topBar}>
-        <View>
-          <Text style={styles.greeting}>Hallo, {user?.display_name} 👋</Text>
+        <View style={{ flex: 1, paddingRight: 8 }}>
+          <Text style={styles.greeting}>Hallo, {user?.display_name}</Text>
           <Text style={styles.title}>Deine Reise-Kampagnen</Text>
         </View>
-        <Pressable style={styles.logoutBtn} onPress={logout}>
-          <Text style={styles.logoutText}>Abmelden</Text>
-        </Pressable>
+        <View style={styles.topBarActions}>
+          <Pressable
+            style={styles.iconBtn}
+            onPress={() => setSettingsOpen(true)}
+            accessibilityLabel="Einstellungen öffnen"
+          >
+            <Text style={styles.iconBtnText}>⚙️</Text>
+          </Pressable>
+          <Pressable style={styles.logoutBtn} onPress={logout}>
+            <Text style={styles.logoutText}>Abmelden</Text>
+          </Pressable>
+        </View>
       </View>
 
       <View style={styles.actionRow}>
@@ -134,7 +144,7 @@ export const CampaignHubScreen: React.FC = () => {
           <Text style={styles.primaryBtnText}>＋ Neue Reise</Text>
         </Pressable>
         <Pressable style={styles.secondaryBtn} onPress={() => setJoinOpen(true)}>
-          <Text style={styles.secondaryBtnText}>🔑 Code eingeben</Text>
+          <Text style={styles.secondaryBtnText}>Code eingeben</Text>
         </Pressable>
       </View>
 
@@ -183,17 +193,17 @@ export const CampaignHubScreen: React.FC = () => {
                 >
                   <Text style={styles.statusPillText}>
                     {c.my_status === "PENDING"
-                      ? "⏳ Wartend"
+                      ? "Wartend"
                       : c.my_role === "ADMIN"
-                        ? "👑 Admin"
-                        : "🎒 Spieler"}
+                        ? "Admin"
+                        : "Spieler"}
                   </Text>
                 </View>
               </View>
               <Text style={styles.campaignMeta}>
                 Code: {c.invite_code} · {c.member_count} Spieler
                 {c.my_role === "ADMIN" && c.pending_count > 0
-                  ? ` · 🔔 ${c.pending_count} offen`
+                  ? ` · ${c.pending_count} offen`
                   : ""}
               </Text>
             </Pressable>
@@ -246,7 +256,7 @@ export const CampaignHubScreen: React.FC = () => {
                     style={[styles.pkgChip, active && styles.pkgChipActive]}
                   >
                     <Text style={[styles.pkgChipText, active && styles.pkgChipTextActive]}>
-                      {pkg.icon} {pkg.location_ref || pkg.name} ({pkg.quest_count})
+                      {pkg.location_ref || pkg.name} ({pkg.quest_count})
                     </Text>
                   </Pressable>
                 );
@@ -336,6 +346,20 @@ const styles = StyleSheet.create({
   },
   greeting: { fontSize: 13, color: theme.colors.inkMuted, fontWeight: "600" },
   title: { fontSize: 22, fontWeight: "900", color: theme.colors.ink },
+  topBarActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  iconBtn: {
+    backgroundColor: theme.colors.surfaceAlt,
+    width: 34,
+    height: 34,
+    borderRadius: theme.radius.pill,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  iconBtnText: { fontSize: 16 },
   logoutBtn: {
     backgroundColor: theme.colors.surfaceAlt,
     paddingHorizontal: 12,
