@@ -40,6 +40,9 @@ Das Format orientiert sich an [Keep a Changelog](https://keepachangelog.com/de/1
 - **Erweiterte Backend-Tests:** 4 neue Integrationstests in `backend/tests/test_travel_quest.py` für Profil/Planungsphase/XP-Klassenwechsel, Wizard/Deep-Link, XP-Loot-Shop/Profil-Loot und den 70-Item-Loot-Katalog.
 
 ### Changed
+- **Übersichtliche gruppierte Quest-Filterleiste (`frontend/src/components/QuestFilterBar.tsx`, `frontend/src/screens/QuestsScreen.tsx`):**
+  - Die flache Chip-Leiste unterhalb des Haupt-Umschalters „Offen / Abgeschlossen“ wurde durch kompakte **Dropdown-Filter-Pills** ersetzt: **📍 Ort ▾** (gruppiert nach *Allgemein*, *Länder* und *Städte & Orte* inkl. Trefferzahl & Mehrfachauswahl), **🏷️ Typ ▾** (mit Typ-Icon, Farbakzent, Trefferzahl & Mehrfachauswahl), **⚡ Mehr ▾** (Quest-Art-Highlights wie *Klassen-Bonus*, *First-Claim*, *Co-op Boss*, *Schritte*, *In Arbeit* sowie Sortierung nach *Standard*, *Meiste XP* oder *Fortschritt*), 1-Tap-Toggle **📌 Gepinnt** und **✕ Zurücksetzen** bei aktiven Filtern.
+  - Suchfeld um einen `✕`-Clear-Button erweitert; Orts- und Typ-Optionen orientieren sich dynamisch am aktuell gewählten Kapitel und Status.
 - **Android `minSdkVersion: 26` über `expo-build-properties` (`frontend/app.json`, `frontend/package.json`):** Für `react-native-health-connect` (`androidx.health.connect:connect-client`) auf API Level 26 (Android 8.0+) angehoben, damit der native Android-EAS-Build erfolgreich durchläuft.
 - **Standalone-APK für `ai-draft` (`frontend/eas.json`):** `developmentClient: true` im `development`-Profil entfernt, sodass `ai-draft`-Builds direkt als eigenständiges internes Android-APK installierbar sind.
 - **Weltweites Reise-RPG-Branding:** Neutralisierung rein Japan-spezifischer Texte, Icons und Gear-Badges (`map`, `globe`, Standardklasse `map_ranger`, Tab-Umbenennung „Polaroids“ → „Reise-Feed“, Theme-Kommentare).

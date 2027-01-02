@@ -95,8 +95,9 @@ Dieses Dokument beschreibt den aktuellen Funktionsumfang und alle technischen As
     - Admins können eigene Schritt-Quests im `AdminScreen` wahlweise als **Tagesziel** (`daily`, z. B. 10.000 Schritte an einem Tag) oder **Reise-Gesamtziel** (`campaign_total`, z. B. 50.000 Schritte über die Reise) anlegen (inkl. Preset-Buttons).
     - Clientseitiger Schritt-Reader (`frontend/src/services/stepTracker.ts`) liest tägliche Schritte seit Reisestart auf **Android via Health Connect (`react-native-health-connect`, `minSdkVersion: 26` via `expo-build-properties`)** und auf **iOS via Apple Health / Bewegung (`expo-sensors` Pedometer)** aus; zusätzlich steht jederzeit eine **manuelle Eingabe als Fallback** im `StepSyncModal` bereit (z. B. für Web, Expo Go oder ältere Builds).
     - Idempotenter Tages-Sync in `campaign_step_logs` aktualisiert automatisch den Fortschritt aller offenen Schritt-Quests (`QuestCard` + Step-Sync-Banner im `QuestsScreen`). Sobald 100 % des Schrittziels erreicht sind, kann der Spieler die Quest regulär (optional mit Polaroid & Notiz) abschließen.
-- **Verwaltung & Interaktion (`frontend/src/screens/QuestsScreen.tsx`, `QuestCard.tsx`):**
-  - Standardfilter „Nur offene Quests“, Suche, Scope-/Kategorie-Filter und Anpinnen wichtiger Quests (`QuestPin`).
+- **Verwaltung & Interaktion (`frontend/src/screens/QuestsScreen.tsx`, `QuestFilterBar.tsx`, `QuestCard.tsx`):**
+  - Haupt-Umschalter „Offen“ / „Abgeschlossen“, Suche mit Clear-Button sowie gruppierte **Dropdown-Filter-Pills (`QuestFilterBar`)** für **Land & Ort** (nach Scope `Allgemein` / `Länder` / `Städte & Orte` gruppiert, Mehrfachauswahl & Trefferzahl), **Quest-Typ** (mit Emoji-Icon, Farbakzent & Mehrfachauswahl), **Mehr** (Quest-Art-Highlights: Gepinnt, Klassen-Bonus, First-Claim, Co-op Boss, Schritte, In Arbeit sowie Sortierung nach Standard, Meiste XP oder Fortschritt), 1-Tap-Gepinnt-Toggle und Filter-Reset.
+  - Anpinnen wichtiger Quests (`QuestPin`).
   - Vorschau von Quest-Foto-Thumbnails bei abgeschlossenen Quests.
   - Admin-CRUD für eigene Kampagnen-Quests (Erstellen, Bearbeiten, Löschen).
   - Nachträgliches Bearbeiten eigener Abschlüsse (Notiz & Foto mit Edit-Preloading) sowie Rückgängigmachen inkl. serverseitiger XP- und Level-Neuberechnung.

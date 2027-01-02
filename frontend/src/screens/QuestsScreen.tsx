@@ -27,6 +27,15 @@ import { ChapterRecapModal } from "../components/ChapterRecapModal";
 import { CompleteQuestModal } from "../components/CompleteQuestModal";
 import { ImageLightboxModal } from "../components/ImageLightboxModal";
 import { QuestCard } from "../components/QuestCard";
+import {
+  DEFAULT_QUEST_FILTERS,
+  GENERAL_LOCATION_KEY,
+  LocationFilterOption,
+  QuestFilterBar,
+  QuestFilterState,
+  SpecialFilterAvailability,
+  TypeFilterOption,
+} from "../components/QuestFilterBar";
 import { StepSyncModal } from "../components/StepSyncModal";
 import { getCachedJson, setCachedJson } from "../offline/db";
 import { flushSyncQueue } from "../offline/syncManager";
@@ -49,9 +58,7 @@ export const QuestsScreen: React.FC<Props> = ({ campaignId }) => {
 
   const [statusFilter, setStatusFilter] = useState<QuestStatusFilter>("open");
   const [selectedChapterFilter, setSelectedChapterFilter] = useState<string>("current");
-  const [pinnedOnly, setPinnedOnly] = useState(false);
-  const [selectedLocation, setSelectedLocation] = useState<string | null>(null);
-  const [selectedType, setSelectedType] = useState<string | null>(null);
+  const [filters, setFilters] = useState<QuestFilterState>(DEFAULT_QUEST_FILTERS);
   const [search, setSearch] = useState("");
 
   const [recapModalOpen, setRecapModalOpen] = useState(false);
@@ -195,33 +202,124 @@ export const QuestsScreen: React.FC<Props> = ({ campaignId }) => {
     );
   };
 
-  const locations = useMemo(() => {
-    const set = new Set<string>();
-    (questsQuery.data || []).forEach((q) => {
-      if (q.location_ref) set.add(q.location_ref);
+  const chapterScopedQuests = useMemo(() => {
+    const list = questsQuery.data || [];
+    if (!hasChapters) return list;
+    return list.filter((q) => {
+      if (selectedChapterFilter === "current") {
+        // Show active chapter quests + travel-wide quests (chapter_id == null)
+        return !q.chapter_id || (activeChapter ? q.chapter_id === activeChapter.id : false);
+      }
+      if (selectedChapterFilter === "global") {
+        return !q.chapter_id;
+      }
+      if (selectedChapterFilter !== "all") {
+        return q.chapter_id === selectedChapterFilter;
+      }
+      return true;
     });
-    return Array.from(set).sort();
-  }, [questsQuery.data]);
+  }, [questsQuery.data, hasChapters, selectedChapterFilter, activeChapter]);
+
+  const statusScopedQuests = useMemo(
+    () =>
+      chapterScopedQuests.filter((q) =>
+        statusFilter === "closed" ? isClosedQuest(q) : !isClosedQuest(q)
+      ),
+    [chapterScopedQuests, statusFilter]
+  );
+
+  const locationOptions = useMemo<LocationFilterOption[]>(() => {
+    const map = new Map<string, LocationFilterOption>();
+    for (const q of statusScopedQuests) {
+      const isGeneral = q.scope === "general" || !q.location_ref;
+      const key = isGeneral ? GENERAL_LOCATION_KEY : q.location_ref!;
+      const existing = map.get(key);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        map.set(key, {
+          key,
+          label: isGeneral ? "Allgemein" : q.location_ref!,
+          scope: isGeneral ? "general" : q.scope === "country" ? "country" : "city",
+          count: 1,
+        });
+      }
+    }
+    // Keep currently selected locations visible so user can always unselect them
+    for (const selectedKey of filters.locations) {
+      if (!map.has(selectedKey)) {
+        map.set(selectedKey, {
+          key: selectedKey,
+          label: selectedKey === GENERAL_LOCATION_KEY ? "Allgemein" : selectedKey,
+          scope: selectedKey === GENERAL_LOCATION_KEY ? "general" : "city",
+          count: 0,
+        });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.label.localeCompare(b.label, "de"));
+  }, [statusScopedQuests, filters.locations]);
+
+  const typeOptions = useMemo<TypeFilterOption[]>(() => {
+    const counts = new Map<string, number>();
+    for (const q of statusScopedQuests) {
+      for (const t of q.types) {
+        counts.set(t.id, (counts.get(t.id) || 0) + 1);
+      }
+    }
+    return (typesQuery.data || [])
+      .map((t) => ({
+        id: t.id,
+        name: t.name,
+        icon: t.icon,
+        color: t.color,
+        count: counts.get(t.id) || 0,
+      }))
+      .filter((t) => t.count > 0 || filters.typeIds.includes(t.id));
+  }, [typesQuery.data, statusScopedQuests, filters.typeIds]);
+
+  const specialAvailability = useMemo<SpecialFilterAvailability>(() => {
+    let hasPerk = filters.perkOnly;
+    let hasFirstClaim = filters.firstClaimOnly;
+    let hasCoop = filters.coopOnly;
+    let hasStep = filters.stepOnly;
+    let hasInProgress = filters.inProgressOnly;
+    for (const q of chapterScopedQuests) {
+      if (q.potential_perk_multiplier > 1) hasPerk = true;
+      if (q.max_claims === 1) hasFirstClaim = true;
+      if (q.is_coop) hasCoop = true;
+      if (q.step_goal_mode) hasStep = true;
+      if ((q.target_count || 1) > 1 && (q.my_progress || 0) > 0 && !q.completed_by_me) {
+        hasInProgress = true;
+      }
+    }
+    return { hasPerk, hasFirstClaim, hasCoop, hasStep, hasInProgress };
+  }, [chapterScopedQuests, filters]);
 
   const baseFilteredQuests = useMemo(() => {
-    const list = questsQuery.data || [];
     const s = search.trim().toLowerCase();
-    return list.filter((q) => {
-      if (hasChapters) {
-        if (selectedChapterFilter === "current") {
-          // Show active chapter quests + travel-wide quests (chapter_id == null)
-          if (q.chapter_id && (!activeChapter || q.chapter_id !== activeChapter.id)) {
-            return false;
-          }
-        } else if (selectedChapterFilter === "global") {
-          if (q.chapter_id) return false;
-        } else if (selectedChapterFilter !== "all") {
-          if (q.chapter_id !== selectedChapterFilter) return false;
-        }
+    return chapterScopedQuests.filter((q) => {
+      if (filters.pinnedOnly && !q.is_pinned) return false;
+      if (filters.perkOnly && q.potential_perk_multiplier <= 1) return false;
+      if (filters.firstClaimOnly && q.max_claims !== 1) return false;
+      if (filters.coopOnly && !q.is_coop) return false;
+      if (filters.stepOnly && !q.step_goal_mode) return false;
+      if (
+        filters.inProgressOnly &&
+        !((q.target_count || 1) > 1 && (q.my_progress || 0) > 0 && !q.completed_by_me)
+      ) {
+        return false;
       }
-      if (pinnedOnly && !q.is_pinned) return false;
-      if (selectedLocation && q.location_ref !== selectedLocation) return false;
-      if (selectedType && !q.types.some((t) => t.id === selectedType)) return false;
+      if (filters.locations.length > 0) {
+        const questLocKey =
+          q.scope === "general" || !q.location_ref ? GENERAL_LOCATION_KEY : q.location_ref;
+        if (!filters.locations.includes(questLocKey)) return false;
+      }
+      if (
+        filters.typeIds.length > 0 &&
+        !q.types.some((t) => filters.typeIds.includes(t.id))
+      ) {
+        return false;
+      }
       if (
         s &&
         !q.title.toLowerCase().includes(s) &&
@@ -232,16 +330,7 @@ export const QuestsScreen: React.FC<Props> = ({ campaignId }) => {
       }
       return true;
     });
-  }, [
-    questsQuery.data,
-    hasChapters,
-    selectedChapterFilter,
-    activeChapter,
-    pinnedOnly,
-    selectedLocation,
-    selectedType,
-    search,
-  ]);
+  }, [chapterScopedQuests, filters, search]);
 
   const { openQuests, closedQuests } = useMemo(() => {
     const open: QuestOut[] = [];
@@ -253,8 +342,30 @@ export const QuestsScreen: React.FC<Props> = ({ campaignId }) => {
         open.push(q);
       }
     }
-    return { openQuests: open, closedQuests: closed };
-  }, [baseFilteredQuests]);
+    const sortList = (arr: QuestOut[]) => {
+      if (filters.sortBy === "xp_desc") {
+        return [...arr].sort((a, b) => {
+          const diff = (b.potential_xp_for_me || 0) - (a.potential_xp_for_me || 0);
+          if (diff !== 0) return diff;
+          return Number(b.is_pinned) - Number(a.is_pinned);
+        });
+      }
+      if (filters.sortBy === "progress_desc") {
+        const ratio = (q: QuestOut) => {
+          const target = Math.max(1, q.target_count || 1);
+          if (q.completed_by_me) return 1;
+          return Math.min(1, (q.my_progress || 0) / target);
+        };
+        return [...arr].sort((a, b) => {
+          const diff = ratio(b) - ratio(a);
+          if (diff !== 0) return diff;
+          return Number(b.is_pinned) - Number(a.is_pinned);
+        });
+      }
+      return arr;
+    };
+    return { openQuests: sortList(open), closedQuests: sortList(closed) };
+  }, [baseFilteredQuests, filters.sortBy]);
 
   const filteredQuests = statusFilter === "closed" ? closedQuests : openQuests;
   const hasStepQuests = useMemo(
@@ -532,64 +643,34 @@ export const QuestsScreen: React.FC<Props> = ({ campaignId }) => {
         </Pressable>
       </View>
 
-      <TextInput
-        style={styles.searchInput}
-        placeholder="Quests durchsuchen..."
-        placeholderTextColor={theme.colors.inkMuted}
-        value={search}
-        onChangeText={setSearch}
-      />
+      <View style={styles.searchWrap}>
+        <TextInput
+          style={styles.searchInput}
+          placeholder="Quests durchsuchen..."
+          placeholderTextColor={theme.colors.inkMuted}
+          value={search}
+          onChangeText={setSearch}
+        />
+        {search.length > 0 && (
+          <Pressable
+            style={styles.searchClearBtn}
+            onPress={() => setSearch("")}
+            hitSlop={8}
+          >
+            <Text style={styles.searchClearText}>✕</Text>
+          </Pressable>
+        )}
+      </View>
 
-      {/* Quick Filter Chips: Pinned, Locations & Types */}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={styles.chipScroll}
-        contentContainerStyle={{ gap: 6 }}
-      >
-        <Pressable
-          style={[styles.smallChip, pinnedOnly && styles.smallChipPinnedActive]}
-          onPress={() => setPinnedOnly((v) => !v)}
-        >
-          <Text style={[styles.smallChipText, pinnedOnly && styles.smallChipTextActive]}>
-            Gepinnt
-          </Text>
-        </Pressable>
-        <Pressable
-          style={[styles.smallChip, !selectedLocation && styles.smallChipActive]}
-          onPress={() => setSelectedLocation(null)}
-        >
-          <Text style={[styles.smallChipText, !selectedLocation && styles.smallChipTextActive]}>
-            Alle Orte
-          </Text>
-        </Pressable>
-        {locations.map((loc) => (
-          <Pressable
-            key={loc}
-            style={[styles.smallChip, selectedLocation === loc && styles.smallChipActive]}
-            onPress={() => setSelectedLocation(selectedLocation === loc ? null : loc)}
-          >
-            <Text
-              style={[styles.smallChipText, selectedLocation === loc && styles.smallChipTextActive]}
-            >
-              {loc}
-            </Text>
-          </Pressable>
-        ))}
-        {(typesQuery.data || []).map((t) => (
-          <Pressable
-            key={t.id}
-            style={[styles.smallChip, selectedType === t.id && styles.smallChipActive]}
-            onPress={() => setSelectedType(selectedType === t.id ? null : t.id)}
-          >
-            <Text
-              style={[styles.smallChipText, selectedType === t.id && styles.smallChipTextActive]}
-            >
-              {t.name}
-            </Text>
-          </Pressable>
-        ))}
-      </ScrollView>
+      {/* Grouped Filter Dropdown Pills: Location, Type, More & Pinned */}
+      <QuestFilterBar
+        filters={filters}
+        onChange={setFilters}
+        locationOptions={locationOptions}
+        typeOptions={typeOptions}
+        specialAvailability={specialAvailability}
+        resultCount={filteredQuests.length}
+      />
 
       <ScrollView
         contentContainerStyle={styles.list}
@@ -782,15 +863,34 @@ const styles = StyleSheet.create({
     lineHeight: 17,
   },
   syncBannerText: { color: theme.colors.gold, fontWeight: "700", fontSize: 12.5 },
-  searchInput: {
+  searchWrap: {
+    flexDirection: "row",
+    alignItems: "center",
     backgroundColor: theme.colors.surface,
     borderWidth: 1,
     borderColor: theme.colors.border,
     borderRadius: theme.radius.pill,
     paddingHorizontal: 14,
+    marginBottom: 8,
+  },
+  searchInput: {
+    flex: 1,
     paddingVertical: 9,
     color: theme.colors.ink,
-    marginBottom: 8,
+  },
+  searchClearBtn: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: theme.colors.surfaceAlt,
+    alignItems: "center",
+    justifyContent: "center",
+    marginLeft: 6,
+  },
+  searchClearText: {
+    fontSize: 11,
+    fontWeight: "800",
+    color: theme.colors.inkMuted,
   },
   segmentedControl: {
     flexDirection: "row",
@@ -820,18 +920,6 @@ const styles = StyleSheet.create({
   segmentTextActive: {
     color: "#FFFFFF",
   },
-  chipScroll: { maxHeight: 38, marginBottom: 10 },
-  smallChip: {
-    backgroundColor: theme.colors.surfaceAlt,
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    borderRadius: theme.radius.pill,
-    justifyContent: "center",
-  },
-  smallChipActive: { backgroundColor: theme.colors.primary },
-  smallChipPinnedActive: { backgroundColor: theme.colors.ink },
-  smallChipText: { fontSize: 12, fontWeight: "700", color: theme.colors.ink },
-  smallChipTextActive: { color: "#FFFFFF" },
   list: { paddingBottom: 30 },
   empty: { padding: 32, alignItems: "center" },
   emptyText: { color: theme.colors.inkMuted, fontWeight: "600" },
