@@ -40,6 +40,7 @@ Das Format orientiert sich an [Keep a Changelog](https://keepachangelog.com/de/1
 - **Erweiterte Backend-Tests:** 4 neue Integrationstests in `backend/tests/test_travel_quest.py` für Profil/Planungsphase/XP-Klassenwechsel, Wizard/Deep-Link, XP-Loot-Shop/Profil-Loot und den 70-Item-Loot-Katalog.
 
 ### Changed
+- **Android `minSdkVersion: 26` über `expo-build-properties` (`frontend/app.json`, `frontend/package.json`):** Für `react-native-health-connect` (`androidx.health.connect:connect-client`) auf API Level 26 (Android 8.0+) angehoben, damit der native Android-EAS-Build erfolgreich durchläuft.
 - **Standalone-APK für `ai-draft` (`frontend/eas.json`):** `developmentClient: true` im `development`-Profil entfernt, sodass `ai-draft`-Builds direkt als eigenständiges internes Android-APK installierbar sind.
 - **Weltweites Reise-RPG-Branding:** Neutralisierung rein Japan-spezifischer Texte, Icons und Gear-Badges (`map`, `globe`, Standardklasse `map_ranger`, Tab-Umbenennung „Polaroids“ → „Reise-Feed“, Theme-Kommentare).
 - **Admin-Screen erweitert:** Zusätzliche Bereiche zum Starten geplanter Reisen, Teilen von Einladungslinks, Importieren von Loot-Paketen und einzelnen Katalog-Loots sowie Erstellen eigener Loots mit XP-Kosten, Scope und Ortsbezug.
