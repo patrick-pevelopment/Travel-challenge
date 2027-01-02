@@ -196,7 +196,7 @@ export const PolaroidPreviewOverlay: React.FC<Props> = ({
 
             <View style={styles.chin}>
               {questTitle ? (
-                <Text style={styles.caption} numberOfLines={2}>
+                <Text style={styles.caption}>
                   {questTitle}
                 </Text>
               ) : null}

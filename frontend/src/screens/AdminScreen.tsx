@@ -31,9 +31,11 @@ import {
   importCampaignLootPackages,
   importCampaignPackages,
   importLootPoolTemplates,
+  reorderChapters,
   startCampaign,
 } from "../api/client";
 import { ChapterRecapModal } from "../components/ChapterRecapModal";
+import { DraggableChapterList } from "../components/DraggableChapterList";
 import { theme } from "../theme";
 import type { ChapterOut, ChapterRecapOut, LootScope, StepGoalMode } from "../types/api";
 
@@ -71,6 +73,8 @@ export const AdminScreen: React.FC<Props> = ({ campaignId }) => {
   const [newChapterTitle, setNewChapterTitle] = useState("");
   const [newChapterLocation, setNewChapterLocation] = useState("");
   const [savingChapter, setSavingChapter] = useState(false);
+  const [isDraggingChapter, setIsDraggingChapter] = useState(false);
+  const [optimisticChapterOrder, setOptimisticChapterOrder] = useState<string[] | null>(null);
   const [importTargetChapterId, setImportTargetChapterId] = useState<string | null>(null);
   const [recapModalOpen, setRecapModalOpen] = useState(false);
   const [recapData, setRecapData] = useState<ChapterRecapOut | null>(null);
@@ -116,15 +120,57 @@ export const AdminScreen: React.FC<Props> = ({ campaignId }) => {
 
   const pendingMembers = (campaignQuery.data?.members || []).filter((m) => m.status === "PENDING");
   const campaignStatus = campaignQuery.data?.status;
-  const chapters = useMemo(
-    () =>
-      [...(campaignQuery.data?.chapters || [])].sort((a, b) => a.order_index - b.order_index),
-    [campaignQuery.data?.chapters]
-  );
+  const chapters = useMemo(() => {
+    const base = [...(campaignQuery.data?.chapters || [])].sort(
+      (a, b) => a.order_index - b.order_index
+    );
+    if (!optimisticChapterOrder || optimisticChapterOrder.length !== base.length) {
+      return base;
+    }
+    const byId = new Map(base.map((c) => [c.id, c]));
+    const ordered = optimisticChapterOrder
+      .map((id) => byId.get(id))
+      .filter((c): c is ChapterOut => Boolean(c));
+    return ordered.length === base.length ? ordered : base;
+  }, [campaignQuery.data?.chapters, optimisticChapterOrder]);
   const assignableChapters = useMemo(
     () => chapters.filter((c) => c.status !== "COMPLETED"),
     [chapters]
   );
+
+  const isChapterDraggable = (ch: ChapterOut) =>
+    campaignStatus !== "COMPLETED" && ch.status === "LOCKED";
+
+  const handleReorderChapters = async (fromIndex: number, toIndex: number) => {
+    if (
+      fromIndex < 0 ||
+      toIndex < 0 ||
+      fromIndex >= chapters.length ||
+      toIndex >= chapters.length ||
+      fromIndex === toIndex
+    ) {
+      return;
+    }
+    const copy = [...chapters];
+    const [moved] = copy.splice(fromIndex, 1);
+    copy.splice(toIndex, 0, moved);
+    const nextIds = copy.map((c) => c.id);
+    setOptimisticChapterOrder(nextIds);
+    try {
+      await reorderChapters(campaignId, nextIds);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["campaign", campaignId] }),
+        queryClient.invalidateQueries({ queryKey: ["quests", campaignId] }),
+      ]);
+      setOptimisticChapterOrder(null);
+    } catch (err: any) {
+      setOptimisticChapterOrder(null);
+      Alert.alert(
+        "Fehler",
+        err?.response?.data?.detail || "Kapitel-Reihenfolge konnte nicht gespeichert werden."
+      );
+    }
+  };
 
   const handleCreateChapter = async () => {
     if (!newChapterTitle.trim()) {
@@ -417,7 +463,11 @@ export const AdminScreen: React.FC<Props> = ({ campaignId }) => {
   };
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={styles.content}
+      scrollEnabled={!isDraggingChapter}
+    >
       {/* Campaign Lifecycle / Start Box */}
       <View style={styles.card}>
         <View style={styles.statusHeaderRow}>
@@ -479,53 +529,100 @@ export const AdminScreen: React.FC<Props> = ({ campaignId }) => {
         {chapters.length === 0 ? (
           <Text style={styles.hint}>Noch keine Kapitel angelegt – alle Quests sind reise-weit aktiv.</Text>
         ) : (
-          chapters.map((ch) => {
-            const statusLabel =
-              ch.status === "COMPLETED"
-                ? "✓ Abgeschlossen"
-                : ch.status === "ACTIVE"
-                  ? "▶ Aktiv"
-                  : "🔒 Gesperrt";
-            return (
-              <View key={ch.id} style={styles.chapterAdminRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.bold}>
-                    {ch.order_index + 1}. {ch.title}
-                    {ch.location_ref ? ` (${ch.location_ref})` : ""}
-                  </Text>
-                  <Text style={styles.hint}>
-                    {statusLabel} · {ch.quest_count} Quest{ch.quest_count === 1 ? "" : "s"}
-                  </Text>
-                </View>
-                <View style={styles.chapterAdminActions}>
-                  {ch.status !== "LOCKED" && (
-                    <Pressable
-                      style={styles.chapterSmallBtn}
-                      onPress={() => handleOpenChapterRecap(ch.id)}
-                    >
-                      <Text style={styles.chapterSmallBtnText}>🏆</Text>
-                    </Pressable>
-                  )}
-                  {ch.status === "ACTIVE" && campaignStatus === "ACTIVE" && (
-                    <Pressable
-                      style={styles.chapterCompleteBtn}
-                      onPress={() => handleCompleteChapter(ch)}
-                    >
-                      <Text style={styles.btnText}>🏁 Beenden</Text>
-                    </Pressable>
-                  )}
-                  {ch.status !== "COMPLETED" && (
-                    <Pressable
-                      style={styles.rejectBtn}
-                      onPress={() => handleDeleteChapter(ch)}
-                    >
-                      <Text style={styles.btnText}>✕</Text>
-                    </Pressable>
-                  )}
-                </View>
-              </View>
-            );
-          })
+          <>
+            <DraggableChapterList
+              items={chapters}
+              keyExtractor={(ch) => ch.id}
+              isItemDraggable={(ch) => isChapterDraggable(ch)}
+              onReorder={handleReorderChapters}
+              onDragStateChange={setIsDraggingChapter}
+              gap={6}
+              renderItem={({ item: ch, index: idx, isDragging, canDrag, dragHandleProps }) => {
+                const statusLabel =
+                  ch.status === "COMPLETED"
+                    ? "✓ Abgeschlossen"
+                    : ch.status === "ACTIVE"
+                      ? "▶ Aktiv"
+                      : "🔒 Gesperrt";
+                const canMoveUp = canDrag && idx > 0 && isChapterDraggable(chapters[idx - 1]);
+                const canMoveDown =
+                  canDrag && idx < chapters.length - 1 && isChapterDraggable(chapters[idx + 1]);
+                return (
+                  <View
+                    style={[
+                      styles.chapterAdminRow,
+                      isDragging && styles.chapterAdminRowDragging,
+                    ]}
+                  >
+                    {canDrag && (
+                      <View
+                        {...dragHandleProps}
+                        style={[styles.chapterDragHandle, dragHandleProps.style]}
+                      >
+                        <Text style={styles.chapterDragHandleText}>⋮⋮</Text>
+                      </View>
+                    )}
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.bold}>
+                        {idx + 1}. {ch.title}
+                        {ch.location_ref ? ` (${ch.location_ref})` : ""}
+                      </Text>
+                      <Text style={styles.hint}>
+                        {statusLabel} · {ch.quest_count} Quest{ch.quest_count === 1 ? "" : "s"}
+                      </Text>
+                    </View>
+                    <View style={styles.chapterAdminActions}>
+                      {canMoveUp && (
+                        <Pressable
+                          style={styles.chapterSmallBtn}
+                          onPress={() => handleReorderChapters(idx, idx - 1)}
+                        >
+                          <Text style={styles.chapterSmallBtnText}>↑</Text>
+                        </Pressable>
+                      )}
+                      {canMoveDown && (
+                        <Pressable
+                          style={styles.chapterSmallBtn}
+                          onPress={() => handleReorderChapters(idx, idx + 1)}
+                        >
+                          <Text style={styles.chapterSmallBtnText}>↓</Text>
+                        </Pressable>
+                      )}
+                      {ch.status !== "LOCKED" && (
+                        <Pressable
+                          style={styles.chapterSmallBtn}
+                          onPress={() => handleOpenChapterRecap(ch.id)}
+                        >
+                          <Text style={styles.chapterSmallBtnText}>🏆</Text>
+                        </Pressable>
+                      )}
+                      {ch.status === "ACTIVE" && campaignStatus === "ACTIVE" && (
+                        <Pressable
+                          style={styles.chapterCompleteBtn}
+                          onPress={() => handleCompleteChapter(ch)}
+                        >
+                          <Text style={styles.btnText}>🏁 Beenden</Text>
+                        </Pressable>
+                      )}
+                      {ch.status !== "COMPLETED" && (
+                        <Pressable
+                          style={styles.rejectBtn}
+                          onPress={() => handleDeleteChapter(ch)}
+                        >
+                          <Text style={styles.btnText}>✕</Text>
+                        </Pressable>
+                      )}
+                    </View>
+                  </View>
+                );
+              }}
+            />
+            {chapters.filter(isChapterDraggable).length > 1 && (
+              <Text style={styles.hint}>
+                Tipp: Kommende Kapitel per ⋮⋮ Drag & Drop oder ↑/↓ umsortieren.
+              </Text>
+            )}
+          </>
         )}
 
         {campaignStatus !== "COMPLETED" && (
@@ -1041,7 +1138,7 @@ export const AdminScreen: React.FC<Props> = ({ campaignId }) => {
                         {tpl.location_ref && tpl.scope !== "general" ? ` · ${tpl.location_ref}` : ""}
                       </Text>
                       {!!tpl.description && (
-                        <Text style={styles.hint} numberOfLines={2}>
+                        <Text style={styles.hint}>
                           {tpl.description}
                         </Text>
                       )}
@@ -1254,9 +1351,33 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
+    paddingHorizontal: 8,
     paddingVertical: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: theme.colors.border,
+    borderRadius: theme.radius.sm,
+    backgroundColor: theme.colors.bg,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+  },
+  chapterAdminRowDragging: {
+    backgroundColor: theme.colors.surface,
+    borderColor: theme.colors.accent,
+    shadowColor: "#000",
+    shadowOpacity: 0.16,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 6,
+  },
+  chapterDragHandle: {
+    paddingHorizontal: 4,
+    paddingVertical: 6,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  chapterDragHandleText: {
+    fontSize: 16,
+    fontWeight: "800",
+    color: theme.colors.inkMuted,
+    letterSpacing: -1,
   },
   chapterAdminActions: {
     flexDirection: "row",

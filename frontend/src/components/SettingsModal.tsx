@@ -576,7 +576,7 @@ const InfoRow: React.FC<{ label: string; value: string; mono?: boolean; isLast?:
 }) => (
   <View style={[styles.infoRow, isLast && styles.infoRowLast]}>
     <Text style={styles.infoLabel}>{label}</Text>
-    <Text style={[styles.infoValue, mono && styles.monoText]} numberOfLines={1} ellipsizeMode="middle">
+    <Text style={[styles.infoValue, mono && styles.monoText]}>
       {value}
     </Text>
   </View>

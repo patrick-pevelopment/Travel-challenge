@@ -40,6 +40,8 @@ Das Format orientiert sich an [Keep a Changelog](https://keepachangelog.com/de/1
 - **Erweiterte Backend-Tests:** 4 neue Integrationstests in `backend/tests/test_travel_quest.py` für Profil/Planungsphase/XP-Klassenwechsel, Wizard/Deep-Link, XP-Loot-Shop/Profil-Loot und den 70-Item-Loot-Katalog.
 
 ### Changed
+- **Vollständige Textanzeige ohne Abschneiden (app-weit):**
+  - Alle `numberOfLines`- und `ellipsizeMode`-Kürzungen (inkl. fester `maxWidth`-Beschränkung in `QuestFilterBar`) wurden in `CreateCampaignWizardModal`, `AdminScreen`, `ChapterRecapModal`, `PolaroidPreviewOverlay`, `QuestFilterBar`, `SettingsModal` und `App` entfernt, sodass Texte bei Loots, Quests, Paketen, Filtern, Recaps, Polaroids, Links und im Header immer vollständig und ohne Auslassungspunkte sichtbar sind.
 - **Übersichtliche gruppierte Quest-Filterleiste (`frontend/src/components/QuestFilterBar.tsx`, `frontend/src/screens/QuestsScreen.tsx`):**
   - Die flache Chip-Leiste unterhalb des Haupt-Umschalters „Offen / Abgeschlossen“ wurde durch kompakte **Dropdown-Filter-Pills** ersetzt: **📍 Ort ▾** (gruppiert nach *Allgemein*, *Länder* und *Städte & Orte* inkl. Trefferzahl & Mehrfachauswahl), **🏷️ Typ ▾** (mit Typ-Icon, Farbakzent, Trefferzahl & Mehrfachauswahl), **⚡ Mehr ▾** (Quest-Art-Highlights wie *Klassen-Bonus*, *First-Claim*, *Co-op Boss*, *Schritte*, *In Arbeit* sowie Sortierung nach *Standard*, *Meiste XP* oder *Fortschritt*), 1-Tap-Toggle **📌 Gepinnt** und **✕ Zurücksetzen** bei aktiven Filtern.
   - Suchfeld um einen `✕`-Clear-Button erweitert; Orts- und Typ-Optionen orientieren sich dynamisch am aktuell gewählten Kapitel und Status.

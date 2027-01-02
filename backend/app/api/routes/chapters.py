@@ -20,6 +20,7 @@ from app.schemas.schemas import (
     ChapterLeaderboardEntryOut,
     ChapterOut,
     ChapterRecapOut,
+    ChapterReorderRequest,
     ChapterUpdateRequest,
 )
 from app.services.game_rules import get_level_info
@@ -289,6 +290,53 @@ async def create_chapter(
     await db.commit()
     chapters = await serialize_chapters(db, campaign_id, admin.user_id, chapters=[chapter])
     return chapters[0]
+
+
+@router.post("/reorder", response_model=list[ChapterOut])
+async def reorder_chapters(
+    campaign_id: UUID,
+    payload: ChapterReorderRequest,
+    admin: CampaignMember = Depends(require_campaign_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    campaign = await get_campaign_or_404(campaign_id, db)
+    if campaign.status == "COMPLETED":
+        raise HTTPException(
+            status_code=400,
+            detail="In einer abgeschlossenen Reise kann die Kapitel-Reihenfolge nicht mehr geändert werden.",
+        )
+
+    res = await db.execute(
+        select(CampaignChapter)
+        .where(CampaignChapter.campaign_id == campaign_id)
+        .order_by(CampaignChapter.order_index.asc(), CampaignChapter.created_at.asc())
+    )
+    existing = list(res.scalars().all())
+    existing_by_id = {c.id: c for c in existing}
+
+    requested_ids = payload.chapter_ids
+    if len(set(requested_ids)) != len(requested_ids):
+        raise HTTPException(status_code=400, detail="Doppelte Kapitel-IDs in der Reihenfolge.")
+    if set(requested_ids) != set(existing_by_id.keys()):
+        raise HTTPException(
+            status_code=400,
+            detail="Es müssen genau alle Kapitel dieser Reise in der neuen Reihenfolge angegeben werden.",
+        )
+
+    # Completed chapters (and the currently active chapter during an active trip) stay fixed in place
+    for idx, ch in enumerate(existing):
+        is_fixed = ch.status == "COMPLETED" or (campaign.status == "ACTIVE" and ch.status == "ACTIVE")
+        if is_fixed and requested_ids[idx] != ch.id:
+            raise HTTPException(
+                status_code=400,
+                detail="Abgeschlossene oder aktuell aktive Kapitel können nicht verschoben werden.",
+            )
+
+    for new_idx, cid in enumerate(requested_ids):
+        existing_by_id[cid].order_index = new_idx
+
+    await db.commit()
+    return await serialize_chapters(db, campaign_id, admin.user_id)
 
 
 @router.patch("/{chapter_id}", response_model=ChapterOut)

@@ -52,8 +52,8 @@ const CampaignShell: React.FC<{ campaignId: string }> = ({ campaignId }) => {
         <Pressable onPress={() => setActiveCampaignId(null)} style={styles.backBtn}>
           <Text style={styles.backText}>← Reisen</Text>
         </Pressable>
-        <View style={{ flex: 1, alignItems: "center" }}>
-          <Text style={styles.headerTitle} numberOfLines={1}>
+        <View style={{ flex: 1, alignItems: "center", paddingHorizontal: 4 }}>
+          <Text style={styles.headerTitle}>
             {campaignQuery.data?.title || "Travel Quest"}
           </Text>
         </View>
@@ -231,7 +231,7 @@ const styles = StyleSheet.create({
   },
   backBtn: { paddingVertical: 4, paddingRight: 8 },
   backText: { fontWeight: "800", color: theme.colors.primary, fontSize: 13.5 },
-  headerTitle: { fontWeight: "900", fontSize: 16.5, color: theme.colors.ink },
+  headerTitle: { fontWeight: "900", fontSize: 16.5, color: theme.colors.ink, textAlign: "center" },
   headerRight: {
     flexDirection: "row",
     alignItems: "center",

@@ -10,7 +10,7 @@ Dieses Dokument beschreibt den aktuellen Funktionsumfang und alle technischen As
 - **Frontend:** React Native / Expo (TypeScript), Zustand (App-State & Persistenz), TanStack Query (Server-State & Caching), Expo SQLite (Offline-Cache & SyncQueue), Expo Updates (OTA-Auslieferung).
 - **Medien & Push:** Google Cloud Storage (GCS) mit lokalem Filesystem-Fallback (`/media`), Firebase Cloud Messaging (FCM) für Push-Benachrichtigungen.
 - **Deployment & Infrastruktur:** Google Cloud Run (`travel-quest-backend` in `europe-west3`), Expo EAS Builds & OTA-Updates, GitHub Actions CI/CD, lokales Docker-Compose-Setup und `deploy.ps1`.
-- **Branding & Design-System:** Warmes Reise-RPG-Theme (`frontend/src/theme.ts`: Terrakotta-Rot, tiefes Waldgrün, Pergament-/Sandtöne), weltweit einsetzbar (neutralisiertes Wording statt reiner Japan-Bindung).
+- **Branding & Design-System:** Warmes Reise-RPG-Theme (`frontend/src/theme.ts`: Terrakotta-Rot, tiefes Waldgrün, Pergament-/Sandtöne), weltweit einsetzbar (neutralisiertes Wording statt reiner Japan-Bindung). Texte in der gesamten App (u. a. bei Quests, Loots, Paketen, Filtern, Recaps und im Header) werden stets vollständig ohne Zeilen-Kürzung (`numberOfLines`) dargestellt.
 
 ---
 

@@ -171,7 +171,6 @@ export const QuestFilterBar: React.FC<Props> = ({
                 styles.dropdownPillText,
                 filters.locations.length > 0 && styles.dropdownPillTextActive,
               ]}
-              numberOfLines={1}
             >
               {locationPillLabel}
             </Text>
@@ -200,7 +199,6 @@ export const QuestFilterBar: React.FC<Props> = ({
                 styles.dropdownPillText,
                 filters.typeIds.length > 0 && styles.dropdownPillTextActive,
               ]}
-              numberOfLines={1}
             >
               {typePillLabel}
             </Text>
@@ -775,7 +773,6 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     fontWeight: "700",
     color: theme.colors.ink,
-    maxWidth: 150,
   },
   dropdownPillTextActive: {
     color: "#FFFFFF",

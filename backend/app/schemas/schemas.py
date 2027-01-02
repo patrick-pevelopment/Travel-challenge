@@ -142,6 +142,10 @@ class ChapterUpdateRequest(BaseModel):
     order_index: Optional[int] = Field(default=None, ge=0)
 
 
+class ChapterReorderRequest(BaseModel):
+    chapter_ids: list[UUID] = Field(..., min_length=1)
+
+
 class ChapterOut(BaseModel):
     id: UUID
     campaign_id: UUID

@@ -14,6 +14,7 @@ import {
   View,
 } from "react-native";
 import { buildInviteLinks, createCampaign } from "../api/client";
+import { DraggableChapterList } from "./DraggableChapterList";
 import { theme } from "../theme";
 import type {
   CampaignDetailOut,
@@ -102,6 +103,7 @@ export const CreateCampaignWizardModal: React.FC<Props> = ({
   const [hasEditedSelection, setHasEditedSelection] = useState(false);
   const [useChapters, setUseChapters] = useState(false);
   const [draftChapters, setDraftChapters] = useState<DraftChapter[]>([]);
+  const [isDraggingChapter, setIsDraggingChapter] = useState(false);
   const [newChapterTitle, setNewChapterTitle] = useState("");
   const [newChapterLoc, setNewChapterLoc] = useState("");
   const [activeChapterTarget, setActiveChapterTarget] = useState<string>("global");
@@ -128,6 +130,7 @@ export const CreateCampaignWizardModal: React.FC<Props> = ({
       setHasEditedSelection(false);
       setUseChapters(false);
       setDraftChapters([]);
+      setIsDraggingChapter(false);
       setNewChapterTitle("");
       setNewChapterLoc("");
       setActiveChapterTarget("global");
@@ -156,6 +159,15 @@ export const CreateCampaignWizardModal: React.FC<Props> = ({
     }
     return list;
   }, [packages]);
+
+  const availableChapterLocationSuggestions = useMemo(() => {
+    const used = new Set<string>();
+    for (const ch of draftChapters) {
+      if (ch.title.trim()) used.add(ch.title.trim().toLowerCase());
+      if (ch.location_ref.trim()) used.add(ch.location_ref.trim().toLowerCase());
+    }
+    return locationSuggestions.filter((s) => !used.has(s.label.trim().toLowerCase()));
+  }, [locationSuggestions, draftChapters]);
 
   const chaptersActive = useChapters && draftChapters.length > 0;
 
@@ -223,15 +235,26 @@ export const CreateCampaignWizardModal: React.FC<Props> = ({
     }
   };
 
-  const moveDraftChapter = (index: number, delta: -1 | 1) => {
+  const reorderDraftChapter = (fromIndex: number, toIndex: number) => {
     setDraftChapters((prev) => {
-      const target = index + delta;
-      if (target < 0 || target >= prev.length) return prev;
+      if (
+        fromIndex < 0 ||
+        toIndex < 0 ||
+        fromIndex >= prev.length ||
+        toIndex >= prev.length ||
+        fromIndex === toIndex
+      ) {
+        return prev;
+      }
       const copy = [...prev];
-      const [item] = copy.splice(index, 1);
-      copy.splice(target, 0, item);
+      const [item] = copy.splice(fromIndex, 1);
+      copy.splice(toIndex, 0, item);
       return copy;
     });
+  };
+
+  const moveDraftChapter = (index: number, delta: -1 | 1) => {
+    reorderDraftChapter(index, index + delta);
   };
 
   const preselectForLocation = (loc: string) => {
@@ -525,7 +548,7 @@ export const CreateCampaignWizardModal: React.FC<Props> = ({
         </View>
         <View style={{ flex: 1 }}>
           <View style={styles.tplTopRow}>
-            <Text style={styles.tplTitle} numberOfLines={2}>
+            <Text style={styles.tplTitle}>
               {tpl.title}
             </Text>
             <View style={styles.xpBadge}>
@@ -538,7 +561,7 @@ export const CreateCampaignWizardModal: React.FC<Props> = ({
             </Text>
           ) : null}
           {!!tpl.description && (
-            <Text style={styles.tplDesc} numberOfLines={2}>
+            <Text style={styles.tplDesc}>
               {tpl.description}
             </Text>
           )}
@@ -656,6 +679,7 @@ export const CreateCampaignWizardModal: React.FC<Props> = ({
             <ScrollView
               contentContainerStyle={styles.step1Content}
               keyboardShouldPersistTaps="handled"
+              scrollEnabled={!isDraggingChapter}
             >
               <View style={styles.heroCard}>
                 <Text style={styles.heroEmoji}>🧭</Text>
@@ -735,43 +759,70 @@ export const CreateCampaignWizardModal: React.FC<Props> = ({
 
                 {useChapters && (
                   <View style={styles.chapterBuilder}>
-                    {draftChapters.map((ch, idx) => (
-                      <View key={ch.draftId} style={styles.draftChapterRow}>
-                        <View style={styles.draftChapterBadge}>
-                          <Text style={styles.draftChapterBadgeText}>{idx + 1}</Text>
-                        </View>
-                        <View style={{ flex: 1 }}>
-                          <Text style={styles.draftChapterTitle}>{ch.title}</Text>
-                          {ch.location_ref && ch.location_ref !== ch.title ? (
-                            <Text style={styles.draftChapterLoc}>📍 {ch.location_ref}</Text>
-                          ) : null}
-                        </View>
-                        <View style={styles.draftChapterActions}>
-                          {idx > 0 && (
-                            <Pressable
-                              style={styles.draftChapterIconBtn}
-                              onPress={() => moveDraftChapter(idx, -1)}
-                            >
-                              <Text style={styles.draftChapterIconText}>↑</Text>
-                            </Pressable>
-                          )}
-                          {idx < draftChapters.length - 1 && (
-                            <Pressable
-                              style={styles.draftChapterIconBtn}
-                              onPress={() => moveDraftChapter(idx, 1)}
-                            >
-                              <Text style={styles.draftChapterIconText}>↓</Text>
-                            </Pressable>
-                          )}
-                          <Pressable
-                            style={styles.draftChapterRemoveBtn}
-                            onPress={() => removeDraftChapter(ch.draftId)}
+                    {draftChapters.length > 0 && (
+                      <DraggableChapterList
+                        items={draftChapters}
+                        keyExtractor={(ch) => ch.draftId}
+                        onReorder={reorderDraftChapter}
+                        onDragStateChange={setIsDraggingChapter}
+                        renderItem={({ item: ch, index: idx, isDragging, canDrag, dragHandleProps }) => (
+                          <View
+                            style={[
+                              styles.draftChapterRow,
+                              isDragging && styles.draftChapterRowDragging,
+                            ]}
                           >
-                            <Text style={styles.draftChapterRemoveText}>✕</Text>
-                          </Pressable>
-                        </View>
-                      </View>
-                    ))}
+                            {canDrag && (
+                              <View
+                                {...dragHandleProps}
+                                style={[styles.dragHandle, dragHandleProps.style]}
+                              >
+                                <Text style={styles.dragHandleText}>⋮⋮</Text>
+                              </View>
+                            )}
+                            <View style={styles.draftChapterBadge}>
+                              <Text style={styles.draftChapterBadgeText}>{idx + 1}</Text>
+                            </View>
+                            <View style={{ flex: 1 }}>
+                              <Text style={styles.draftChapterTitle}>{ch.title}</Text>
+                              {ch.location_ref && ch.location_ref !== ch.title ? (
+                                <Text style={styles.draftChapterLoc}>📍 {ch.location_ref}</Text>
+                              ) : null}
+                            </View>
+                            <View style={styles.draftChapterActions}>
+                              {idx > 0 && (
+                                <Pressable
+                                  style={styles.draftChapterIconBtn}
+                                  onPress={() => moveDraftChapter(idx, -1)}
+                                >
+                                  <Text style={styles.draftChapterIconText}>↑</Text>
+                                </Pressable>
+                              )}
+                              {idx < draftChapters.length - 1 && (
+                                <Pressable
+                                  style={styles.draftChapterIconBtn}
+                                  onPress={() => moveDraftChapter(idx, 1)}
+                                >
+                                  <Text style={styles.draftChapterIconText}>↓</Text>
+                                </Pressable>
+                              )}
+                              <Pressable
+                                style={styles.draftChapterRemoveBtn}
+                                onPress={() => removeDraftChapter(ch.draftId)}
+                              >
+                                <Text style={styles.draftChapterRemoveText}>✕</Text>
+                              </Pressable>
+                            </View>
+                          </View>
+                        )}
+                      />
+                    )}
+
+                    {draftChapters.length > 1 && (
+                      <Text style={styles.dragHint}>
+                        Tipp: Über ⋮⋮ per Drag & Drop ziehen oder mit ↑/↓ sortieren.
+                      </Text>
+                    )}
 
                     <View style={styles.draftAddRow}>
                       <TextInput
@@ -790,9 +841,9 @@ export const CreateCampaignWizardModal: React.FC<Props> = ({
                       </Pressable>
                     </View>
 
-                    {locationSuggestions.length > 0 && (
+                    {availableChapterLocationSuggestions.length > 0 && (
                       <View style={styles.chipsWrap}>
-                        {locationSuggestions.map((s) => (
+                        {availableChapterLocationSuggestions.map((s) => (
                           <Pressable
                             key={`ch_sug_${s.label}`}
                             style={styles.locChip}
@@ -1016,7 +1067,7 @@ export const CreateCampaignWizardModal: React.FC<Props> = ({
                           </View>
                           <Text style={styles.storeCardTitle}>{pkg.name}</Text>
                           {!!pkg.description && (
-                            <Text style={styles.storeCardDesc} numberOfLines={2}>
+                            <Text style={styles.storeCardDesc}>
                               {pkg.description}
                             </Text>
                           )}
@@ -1210,7 +1261,7 @@ export const CreateCampaignWizardModal: React.FC<Props> = ({
                       <Text style={{ fontSize: 26, marginTop: 1 }}>{item.icon || "🎁"}</Text>
                       <View style={{ flex: 1 }}>
                         <View style={styles.tplTopRow}>
-                          <Text style={styles.tplTitle} numberOfLines={2}>
+                          <Text style={styles.tplTitle}>
                             {item.title}
                           </Text>
                           <View style={styles.xpBadge}>
@@ -1220,7 +1271,7 @@ export const CreateCampaignWizardModal: React.FC<Props> = ({
                           </View>
                         </View>
                         {!!item.description && (
-                          <Text style={styles.tplDesc} numberOfLines={2}>
+                          <Text style={styles.tplDesc}>
                             {item.description}
                           </Text>
                         )}
@@ -1315,10 +1366,10 @@ export const CreateCampaignWizardModal: React.FC<Props> = ({
 
                 <View style={styles.linkBox}>
                   <Text style={styles.linkLabel}>Shareable Deep Link</Text>
-                  <Text style={styles.linkUrl} selectable numberOfLines={2}>
+                  <Text style={styles.linkUrl} selectable>
                     {inviteLinks.webUrl}
                   </Text>
-                  <Text style={styles.linkSubUrl} selectable numberOfLines={1}>
+                  <Text style={styles.linkSubUrl} selectable>
                     App-Link: {inviteLinks.appUrl}
                   </Text>
                 </View>
@@ -2120,6 +2171,32 @@ const styles = StyleSheet.create({
     borderRadius: theme.radius.md,
     paddingHorizontal: 10,
     paddingVertical: 8,
+  },
+  draftChapterRowDragging: {
+    backgroundColor: theme.colors.surface,
+    borderColor: theme.colors.accent,
+    shadowColor: "#000",
+    shadowOpacity: 0.16,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 6,
+  },
+  dragHandle: {
+    paddingHorizontal: 4,
+    paddingVertical: 6,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  dragHandleText: {
+    fontSize: 16,
+    fontWeight: "800",
+    color: theme.colors.inkMuted,
+    letterSpacing: -1,
+  },
+  dragHint: {
+    fontSize: 11.5,
+    color: theme.colors.inkMuted,
+    fontStyle: "italic",
   },
   draftChapterBadge: {
     width: 24,

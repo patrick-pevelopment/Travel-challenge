@@ -1280,3 +1280,62 @@ async def test_story_chapters_lifecycle_locking_and_recap_leaderboard(client):
     assert detached["is_disabled_by_chapter"] is False
 
 
+@pytest.mark.asyncio
+async def test_chapter_reordering_planned_and_active(client):
+    admin = await _dev_login(client, "reorder-admin@example.com", "Reorder Admin")
+
+    camp = (
+        await client.post(
+            "/api/v1/campaigns",
+            headers=admin["headers"],
+            json={
+                "title": "Japan Rundreise",
+                "import_package_ids": [],
+                "chapters": [
+                    {"title": "Tokio", "location_ref": "Tokio"},
+                    {"title": "Kyoto", "location_ref": "Kyoto"},
+                    {"title": "Osaka", "location_ref": "Osaka"},
+                ],
+            },
+        )
+    ).json()
+    cid = camp["id"]
+    ch_tokyo, ch_kyoto, ch_osaka = camp["chapters"]
+
+    # 1. While PLANNED, all chapters can be freely reordered
+    r1 = await client.post(
+        f"/api/v1/campaigns/{cid}/chapters/reorder",
+        headers=admin["headers"],
+        json={"chapter_ids": [ch_osaka["id"], ch_tokyo["id"], ch_kyoto["id"]]},
+    )
+    assert r1.status_code == 200, r1.text
+    reordered = r1.json()
+    assert [c["title"] for c in reordered] == ["Osaka", "Tokio", "Kyoto"]
+    assert [c["order_index"] for c in reordered] == [0, 1, 2]
+
+    # 2. Start campaign -> first chapter ("Osaka") becomes ACTIVE
+    start_resp = await client.post(f"/api/v1/campaigns/{cid}/start", headers=admin["headers"])
+    assert start_resp.status_code == 200
+    started_chapters = start_resp.json()["chapters"]
+    assert started_chapters[0]["title"] == "Osaka"
+    assert started_chapters[0]["status"] == "ACTIVE"
+
+    # 3. While ACTIVE, moving the ACTIVE chapter is rejected
+    bad_move = await client.post(
+        f"/api/v1/campaigns/{cid}/chapters/reorder",
+        headers=admin["headers"],
+        json={"chapter_ids": [ch_tokyo["id"], ch_osaka["id"], ch_kyoto["id"]]},
+    )
+    assert bad_move.status_code == 400
+
+    # 4. Reordering the upcoming LOCKED chapters succeeds
+    r2 = await client.post(
+        f"/api/v1/campaigns/{cid}/chapters/reorder",
+        headers=admin["headers"],
+        json={"chapter_ids": [ch_osaka["id"], ch_kyoto["id"], ch_tokyo["id"]]},
+    )
+    assert r2.status_code == 200, r2.text
+    assert [c["title"] for c in r2.json()] == ["Osaka", "Kyoto", "Tokio"]
+
+
+

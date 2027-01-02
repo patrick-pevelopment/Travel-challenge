@@ -270,6 +270,17 @@ export async function deleteChapter(campaignId: string, chapterId: string): Prom
   await api.delete(`/campaigns/${campaignId}/chapters/${chapterId}`);
 }
 
+export async function reorderChapters(
+  campaignId: string,
+  chapterIds: string[]
+): Promise<ChapterOut[]> {
+  const { data } = await api.post<ChapterOut[]>(
+    `/campaigns/${campaignId}/chapters/reorder`,
+    { chapter_ids: chapterIds }
+  );
+  return data;
+}
+
 export async function completeChapterApi(
   campaignId: string,
   chapterId: string

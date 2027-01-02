@@ -113,11 +113,11 @@ export const ChapterRecapModal: React.FC<Props> = ({
                         size={38}
                       />
                       <View style={styles.leaderMeta}>
-                        <Text style={styles.leaderName} numberOfLines={1}>
+                        <Text style={styles.leaderName}>
                           {entry.character_name}
                           {isMe ? " (Du)" : ""}
                         </Text>
-                        <Text style={styles.leaderSub} numberOfLines={1}>
+                        <Text style={styles.leaderSub}>
                           {entry.completed_quests} Quest{entry.completed_quests === 1 ? "" : "s"}
                           {entry.first_claims > 0 ? ` · ${entry.first_claims}× First-Claim` : ""}
                           {entry.class_name ? ` · ${entry.class_name}` : ""}
