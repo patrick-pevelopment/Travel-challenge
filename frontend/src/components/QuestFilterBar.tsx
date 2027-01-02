@@ -151,12 +151,13 @@ export const QuestFilterBar: React.FC<Props> = ({
 
   return (
     <>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={styles.barScroll}
-        contentContainerStyle={styles.barContent}
-      >
+      <View style={styles.barWrap}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.barScroll}
+          contentContainerStyle={styles.barContent}
+        >
         {/* Dropdown 1: Land / Ort */}
         {locationOptions.length > 0 && (
           <Pressable
@@ -263,7 +264,8 @@ export const QuestFilterBar: React.FC<Props> = ({
             <Text style={styles.resetPillText}>✕ Zurücksetzen</Text>
           </Pressable>
         )}
-      </ScrollView>
+        </ScrollView>
+      </View>
 
       {/* Dropdown Bottom-Sheet Modal */}
       <Modal
@@ -737,14 +739,20 @@ export const QuestFilterBar: React.FC<Props> = ({
 };
 
 const styles = StyleSheet.create({
-  barScroll: {
-    maxHeight: 40,
+  barWrap: {
+    flexGrow: 0,
+    flexShrink: 0,
     marginBottom: 10,
+  },
+  barScroll: {
+    flexGrow: 0,
+    flexShrink: 0,
   },
   barContent: {
     gap: 6,
     alignItems: "center",
     paddingRight: 6,
+    paddingVertical: 1,
   },
   dropdownPill: {
     flexDirection: "row",
