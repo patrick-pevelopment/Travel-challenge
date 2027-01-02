@@ -8,11 +8,11 @@ Das Format orientiert sich an [Keep a Changelog](https://keepachangelog.com/de/1
 ## [Unreleased]
 
 ### Added
-- **Loot-Paket-Vorschau, Einzel-Import & Import-Zusammenfassung (`AdminScreen.tsx`, `loot.py`, `campaigns.py`, `schemas.py`):**
-  - `ImportLootResponse` (`POST /api/v1/campaigns/{id}/loot/packages/import` und `POST /api/v1/campaigns/{id}/loot/pool/import`) liefert nun zusätzlich `imported_items` mit den konkret neu hinzugefügten Loots zurück.
-  - Beim Importieren eines Loot-Pakets (und beim Katalog-Import) im `AdminScreen` zeigt ein scrollbares Ergebnis-Modal nun alle neu importierten Loots (Icon, Titel, XP-Kosten und Beschreibung) statt nur der Anzahl.
-  - In der Liste **„Loot-Pakete nachladen“** lässt sich jedes Paket aufklappen, um alle enthaltenen Loots anzusehen (inkl. Status `✓ Geladen`) und fehlende Loots direkt einzeln per `＋ Import` in den Reise-Pool nachzuladen.
-  - Neuer Backend-Integrationstest `test_loot_package_import_returns_imported_items_and_single_import` in `backend/tests/test_travel_quest.py`.
+- **Quest- & Loot-Paket-Vorschau, Einzel-Import & Import-Zusammenfassung (`AdminScreen.tsx`, `quests.py`, `loot.py`, `campaigns.py`, `schemas.py`):**
+  - `ImportPackagesResponse` (`POST /api/v1/campaigns/{id}/packages/import`, neu `POST /api/v1/campaigns/{id}/quests/import`) und `ImportLootResponse` (`POST /api/v1/campaigns/{id}/loot/packages/import`, `POST /api/v1/campaigns/{id}/loot/pool/import`) liefern nun zusätzlich `imported_items` mit den konkret neu hinzugefügten Quests bzw. Loots zurück; `GET /api/v1/campaigns/{id}/packages` liefert nun auch die enthaltenen `templates` inkl. `already_imported`-Status.
+  - Beim Importieren eines Quest- oder Loot-Pakets (und beim Katalog-Import) im `AdminScreen` zeigt ein scrollbares Ergebnis-Modal nun alle neu importierten Quests bzw. Loots (Icon, Titel, XP, Metadaten und Beschreibung) statt nur der Anzahl.
+  - In den Listen **„Quest-Pakete nachladen“** und **„Loot-Pakete nachladen“** lässt sich jedes Paket aufklappen, um alle enthaltenen Quests bzw. Loots anzusehen (inkl. Status `✓ Geladen`) und fehlende Einträge direkt einzeln per `＋ Import` nachzuladen (bei Quests inkl. gewähltem Ziel-Kapitel).
+  - Neue Backend-Integrationstests `test_loot_package_import_returns_imported_items_and_single_import` und `test_quest_package_import_returns_imported_items_and_single_import` in `backend/tests/test_travel_quest.py`.
 - **Geführter Profil-Wizard beim ersten Start / nach Registrierung (`ProfileWizardScreen.tsx`, `users.onboarding_completed`):**
   - Neues serverseitiges Flag `users.onboarding_completed` (Standard `false`, inkl. idempotenter Startup-Schemamigration in `backend/app/main.py`), sodass der Wizard sowohl für neue Registrierungen als auch einmalig für bestehende Nutzer beim nächsten App-Start erscheint.
   - 5-stufiger geführter Ablauf: **Nickname**, direkt eingebetteter **Charakter-Designer** (`AvatarBuilderContent` aus `AvatarBuilderModal.tsx`), **Klassenauswahl** (`default_class_id`), **persönliche Profil-Loots** (bis zu 3 Wunsch-Loots aus dem Katalog, optional/überspringbar) und **Abschluss-Zusammenfassung** mit atomarem Speichern über `PATCH /api/v1/auth/me`.

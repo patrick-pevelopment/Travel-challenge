@@ -187,6 +187,28 @@ export interface QuestTemplateOut {
   progress_unit?: string | null;
   step_goal_mode?: StepGoalMode | null;
   types: QuestTypeOut[];
+  already_imported?: boolean;
+}
+
+export interface ImportedQuestItemOut {
+  id: string;
+  template_key?: string | null;
+  title: string;
+  description?: string | null;
+  scope: "general" | "country" | "city";
+  location_ref?: string | null;
+  base_xp: number;
+  max_claims?: number | null;
+  is_coop: boolean;
+  target_count: number;
+  progress_unit?: string | null;
+  step_goal_mode?: StepGoalMode | null;
+}
+
+export interface ImportPackagesResponse {
+  imported_count: number;
+  skipped_duplicates: number;
+  imported_items: ImportedQuestItemOut[];
 }
 
 export interface QuestPackageOut {

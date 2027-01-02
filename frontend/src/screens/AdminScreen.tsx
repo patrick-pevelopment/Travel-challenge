@@ -30,6 +30,7 @@ import {
   fetchQuestTypes,
   importCampaignLootPackages,
   importCampaignPackages,
+  importCampaignQuestTemplates,
   importLootPoolTemplates,
   reorderChapters,
   startCampaign,
@@ -40,9 +41,9 @@ import { theme } from "../theme";
 import type {
   ChapterOut,
   ChapterRecapOut,
-  LootPoolItemOut,
   LootScope,
   LootTemplateOut,
+  QuestTemplateOut,
   StepGoalMode,
 } from "../types/api";
 
@@ -98,14 +99,24 @@ export const AdminScreen: React.FC<Props> = ({ campaignId }) => {
   const [lootCatalogSearch, setLootCatalogSearch] = useState("");
   const [selectedCatalogIds, setSelectedCatalogIds] = useState<string[]>([]);
   const [importingLoot, setImportingLoot] = useState(false);
+  const [expandedQuestPackageIds, setExpandedQuestPackageIds] = useState<string[]>([]);
+  const [importingQuestPackageId, setImportingQuestPackageId] = useState<string | null>(null);
+  const [importingSingleQuestId, setImportingSingleQuestId] = useState<string | null>(null);
   const [expandedLootPackageIds, setExpandedLootPackageIds] = useState<string[]>([]);
   const [importingLootPackageId, setImportingLootPackageId] = useState<string | null>(null);
   const [importingSingleLootId, setImportingSingleLootId] = useState<string | null>(null);
-  const [lootImportResult, setLootImportResult] = useState<{
+  const [importResult, setImportResult] = useState<{
     title: string;
-    importedCount: number;
-    skippedDuplicates: number;
-    items: LootPoolItemOut[];
+    subtitle: string;
+    emptyText: string;
+    items: Array<{
+      id: string;
+      icon?: string | null;
+      title: string;
+      xpLabel: string;
+      meta?: string | null;
+      description?: string | null;
+    }>;
   } | null>(null);
   const [startingTrip, setStartingTrip] = useState(false);
 
@@ -330,19 +341,96 @@ export const AdminScreen: React.FC<Props> = ({ campaignId }) => {
     ]);
   };
 
-  const handleImportPackage = async (pkgId: string, pkgName: string) => {
-    const res = await importCampaignPackages(campaignId, [pkgId], importTargetChapterId);
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: ["campaign-packages", campaignId] }),
-      queryClient.invalidateQueries({ queryKey: ["campaign", campaignId] }),
-      queryClient.invalidateQueries({ queryKey: ["quests", campaignId] }),
-    ]);
-    const targetName =
-      chapters.find((c) => c.id === importTargetChapterId)?.title || "Reise-weit";
-    Alert.alert(
-      `Paket „${pkgName}“ importiert`,
-      `${res.imported_count} neue Quests (${targetName}) hinzugefügt (${res.skipped_duplicates} Duplikate übersprungen).`
+  const toggleExpandQuestPackage = (pkgId: string) => {
+    setExpandedQuestPackageIds((prev) =>
+      prev.includes(pkgId) ? prev.filter((id) => id !== pkgId) : [...prev, pkgId]
     );
+  };
+
+  const formatQuestMeta = (q: {
+    location_ref?: string | null;
+    scope?: string;
+    max_claims?: number | null;
+    is_coop?: boolean;
+    target_count?: number;
+    progress_unit?: string | null;
+    step_goal_mode?: StepGoalMode | null;
+  }) => {
+    const parts: string[] = [];
+    if (q.location_ref && q.scope !== "general") parts.push(q.location_ref);
+    if (q.max_claims === 1) parts.push("⚡ First-Claim");
+    if (q.is_coop) parts.push("🤝 Co-op");
+    if (q.step_goal_mode) {
+      parts.push(
+        q.step_goal_mode === "daily"
+          ? `👟 ${(q.target_count || 0).toLocaleString("de-DE")} Schritte/Tag`
+          : `👟 ${(q.target_count || 0).toLocaleString("de-DE")} Schritte gesamt`
+      );
+    } else if ((q.target_count || 1) > 1) {
+      parts.push(`🎯 ${q.target_count}×${q.progress_unit ? ` ${q.progress_unit}` : ""}`);
+    }
+    return parts.join(" · ");
+  };
+
+  const handleImportPackage = async (pkgId: string, pkgName: string) => {
+    setImportingQuestPackageId(pkgId);
+    try {
+      const res = await importCampaignPackages(campaignId, [pkgId], importTargetChapterId);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["campaign-packages", campaignId] }),
+        queryClient.invalidateQueries({ queryKey: ["campaign", campaignId] }),
+        queryClient.invalidateQueries({ queryKey: ["quests", campaignId] }),
+        queryClient.invalidateQueries({ queryKey: ["step-summary", campaignId] }),
+      ]);
+      const targetName =
+        chapters.find((c) => c.id === importTargetChapterId)?.title || "Reise-weit";
+      setImportResult({
+        title: `Quest-Paket „${pkgName}“ importiert`,
+        subtitle: `${res.imported_count} ${
+          res.imported_count === 1 ? "neue Quest" : "neue Quests"
+        } (${targetName}) hinzugefügt${
+          res.skipped_duplicates > 0
+            ? ` (${res.skipped_duplicates} Duplikate übersprungen)`
+            : ""
+        }.`,
+        emptyText: "Alle Quests aus diesem Paket waren bereits in der Reise vorhanden.",
+        items: (res.imported_items || []).map((q) => ({
+          id: q.id,
+          icon: q.is_coop ? "🤝" : q.max_claims === 1 ? "⚡" : q.step_goal_mode ? "👟" : "🧭",
+          title: q.title,
+          xpLabel: `+${q.base_xp} XP`,
+          meta: formatQuestMeta(q) || null,
+          description: q.description,
+        })),
+      });
+    } catch (err: any) {
+      Alert.alert(
+        "Fehler",
+        err?.response?.data?.detail || "Quest-Paket konnte nicht importiert werden."
+      );
+    } finally {
+      setImportingQuestPackageId(null);
+    }
+  };
+
+  const handleImportSinglePackageQuest = async (tpl: QuestTemplateOut) => {
+    setImportingSingleQuestId(tpl.id);
+    try {
+      await importCampaignQuestTemplates(campaignId, [tpl.id], importTargetChapterId);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["campaign-packages", campaignId] }),
+        queryClient.invalidateQueries({ queryKey: ["campaign", campaignId] }),
+        queryClient.invalidateQueries({ queryKey: ["quests", campaignId] }),
+        queryClient.invalidateQueries({ queryKey: ["step-summary", campaignId] }),
+      ]);
+    } catch (err: any) {
+      Alert.alert(
+        "Fehler",
+        err?.response?.data?.detail || "Quest konnte nicht importiert werden."
+      );
+    } finally {
+      setImportingSingleQuestId(null);
+    }
   };
 
   const handleCreateQuest = async () => {
@@ -425,11 +513,25 @@ export const AdminScreen: React.FC<Props> = ({ campaignId }) => {
         queryClient.invalidateQueries({ queryKey: ["loot-pool", campaignId] }),
         queryClient.invalidateQueries({ queryKey: ["loot-overview", campaignId] }),
       ]);
-      setLootImportResult({
+      setImportResult({
         title: `Loot-Paket „${pkgName}“ importiert`,
-        importedCount: res.imported_count,
-        skippedDuplicates: res.skipped_duplicates,
-        items: res.imported_items || [],
+        subtitle: `${res.imported_count} ${
+          res.imported_count === 1 ? "neuer Loot" : "neue Loots"
+        } hinzugefügt${
+          res.skipped_duplicates > 0
+            ? ` (${res.skipped_duplicates} Duplikate übersprungen)`
+            : ""
+        }.`,
+        emptyText: "Alle Loots aus diesem Paket waren bereits im Belohnungspool vorhanden.",
+        items: (res.imported_items || []).map((item) => ({
+          id: item.id,
+          icon: item.icon || "🎁",
+          title: item.title,
+          xpLabel: `${item.xp_cost} XP`,
+          meta:
+            item.location_ref && item.scope !== "general" ? item.location_ref : null,
+          description: item.description,
+        })),
       });
     } catch (err: any) {
       Alert.alert("Fehler", err?.response?.data?.detail || "Loot-Paket konnte nicht importiert werden.");
@@ -491,11 +593,25 @@ export const AdminScreen: React.FC<Props> = ({ campaignId }) => {
       ]);
       setSelectedCatalogIds([]);
       setLootCatalogOpen(false);
-      setLootImportResult({
+      setImportResult({
         title: "Loots hinzugefügt",
-        importedCount: res.imported_count,
-        skippedDuplicates: res.skipped_duplicates,
-        items: res.imported_items || [],
+        subtitle: `${res.imported_count} ${
+          res.imported_count === 1 ? "neuer Loot" : "neue Loots"
+        } hinzugefügt${
+          res.skipped_duplicates > 0
+            ? ` (${res.skipped_duplicates} Duplikate übersprungen)`
+            : ""
+        }.`,
+        emptyText: "Alle ausgewählten Loots waren bereits im Belohnungspool vorhanden.",
+        items: (res.imported_items || []).map((item) => ({
+          id: item.id,
+          icon: item.icon || "🎁",
+          title: item.title,
+          xpLabel: `${item.xp_cost} XP`,
+          meta:
+            item.location_ref && item.scope !== "general" ? item.location_ref : null,
+          description: item.description,
+        })),
       });
     } catch (err: any) {
       Alert.alert("Fehler", err?.response?.data?.detail || "Import fehlgeschlagen.");
@@ -766,6 +882,9 @@ export const AdminScreen: React.FC<Props> = ({ campaignId }) => {
       {/* Duplicate-free Quest Packages */}
       <View style={styles.card}>
         <Text style={styles.cardTitle}>Quest-Pakete nachladen</Text>
+        <Text style={styles.hint}>
+          Tippe auf ein Paket, um die enthaltenen Quests anzusehen oder einzeln zu importieren.
+        </Text>
         {assignableChapters.length > 0 && (
           <View style={styles.chapterTargetWrap}>
             <Text style={styles.hint}>Ziel-Kapitel für Import:</Text>
@@ -794,21 +913,105 @@ export const AdminScreen: React.FC<Props> = ({ campaignId }) => {
         )}
         {(packagesQuery.data || []).map((pkg) => {
           const fullyImported = pkg.already_imported_count >= pkg.quest_count;
+          const isExpanded = expandedQuestPackageIds.includes(pkg.id);
+          const templates = pkg.templates || [];
+          const isImportingPkg = importingQuestPackageId === pkg.id;
           return (
-            <View key={pkg.id} style={styles.pkgRow}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.bold}>{pkg.name}</Text>
-                <Text style={styles.hint}>
-                  {pkg.already_imported_count}/{pkg.quest_count} Quests importiert
-                </Text>
+            <View key={pkg.id} style={styles.lootPkgContainer}>
+              <View style={styles.lootPkgHeaderRow}>
+                <Pressable
+                  style={styles.lootPkgHeaderToggle}
+                  onPress={() => toggleExpandQuestPackage(pkg.id)}
+                >
+                  <Text style={{ fontSize: 20 }}>{pkg.icon || "🗺️"}</Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.bold}>{pkg.name}</Text>
+                    <Text style={styles.hint}>
+                      {pkg.already_imported_count}/{pkg.quest_count} Quests importiert ·{" "}
+                      {isExpanded ? "Ausblenden ▴" : "Quests anzeigen ▾"}
+                    </Text>
+                  </View>
+                </Pressable>
+                <Pressable
+                  style={[
+                    styles.importBtn,
+                    fullyImported && styles.importBtnDone,
+                    isImportingPkg && { opacity: 0.65 },
+                  ]}
+                  disabled={fullyImported || isImportingPkg}
+                  onPress={() => handleImportPackage(pkg.id, pkg.name)}
+                >
+                  <Text style={styles.btnText}>
+                    {fullyImported ? "Geladen" : isImportingPkg ? "Lädt…" : "Import"}
+                  </Text>
+                </Pressable>
               </View>
-              <Pressable
-                style={[styles.importBtn, fullyImported && styles.importBtnDone]}
-                disabled={fullyImported}
-                onPress={() => handleImportPackage(pkg.id, pkg.name)}
-              >
-                <Text style={styles.btnText}>{fullyImported ? "Geladen" : "Import"}</Text>
-              </Pressable>
+
+              {isExpanded && (
+                <View style={styles.lootPkgItemsBox}>
+                  {!!pkg.description && <Text style={styles.hint}>{pkg.description}</Text>}
+                  {templates.length === 0 ? (
+                    <Text style={styles.hint}>Keine Quests in diesem Paket hinterlegt.</Text>
+                  ) : (
+                    templates.map((tpl) => {
+                      const alreadyInCampaign = Boolean(tpl.already_imported);
+                      const isImportingSingle = importingSingleQuestId === tpl.id;
+                      const meta = formatQuestMeta(tpl);
+                      const typeLabels = (tpl.types || []).map((t) => t.name).join(", ");
+                      return (
+                        <View
+                          key={tpl.id}
+                          style={[
+                            styles.lootPkgItemRow,
+                            alreadyInCampaign && styles.lootPkgItemRowImported,
+                          ]}
+                        >
+                          <Text style={{ fontSize: 18 }}>
+                            {tpl.is_coop
+                              ? "🤝"
+                              : tpl.max_claims === 1
+                                ? "⚡"
+                                : tpl.step_goal_mode
+                                  ? "👟"
+                                  : "🧭"}
+                          </Text>
+                          <View style={{ flex: 1, gap: 2 }}>
+                            <Text style={styles.lootPkgItemTitle}>{tpl.title}</Text>
+                            <Text style={styles.lootPkgItemMeta}>
+                              +{tpl.base_xp} XP
+                              {meta ? ` · ${meta}` : ""}
+                            </Text>
+                            {!!typeLabels && (
+                              <Text style={styles.hint}>{typeLabels}</Text>
+                            )}
+                            {!!tpl.description && (
+                              <Text style={styles.hint}>{tpl.description}</Text>
+                            )}
+                          </View>
+                          {alreadyInCampaign ? (
+                            <View style={styles.lootPkgItemDoneBadge}>
+                              <Text style={styles.lootPkgItemDoneText}>✓ Geladen</Text>
+                            </View>
+                          ) : (
+                            <Pressable
+                              style={[
+                                styles.lootPkgSingleImportBtn,
+                                (isImportingSingle || isImportingPkg) && { opacity: 0.6 },
+                              ]}
+                              disabled={isImportingSingle || isImportingPkg}
+                              onPress={() => handleImportSinglePackageQuest(tpl)}
+                            >
+                              <Text style={styles.lootPkgSingleImportText}>
+                                {isImportingSingle ? "…" : "＋ Import"}
+                              </Text>
+                            </Pressable>
+                          )}
+                        </View>
+                      );
+                    })
+                  )}
+                </View>
+              )}
             </View>
           );
         })}
@@ -1198,38 +1401,34 @@ export const AdminScreen: React.FC<Props> = ({ campaignId }) => {
         })}
       </View>
 
-      {/* Loot Import Result Modal */}
+      {/* Package / Catalog Import Result Modal (Quests & Loots) */}
       <Modal
-        visible={lootImportResult !== null}
+        visible={importResult !== null}
         animationType="fade"
         transparent
-        onRequestClose={() => setLootImportResult(null)}
+        onRequestClose={() => setImportResult(null)}
       >
         <View style={styles.importResultBackdrop}>
           <View style={styles.importResultCard}>
-            <Text style={styles.cardTitle}>{lootImportResult?.title}</Text>
-            <Text style={styles.hint}>
-              {lootImportResult?.importedCount}{" "}
-              {lootImportResult?.importedCount === 1 ? "neuer Loot" : "neue Loots"} hinzugefügt
-              {lootImportResult && lootImportResult.skippedDuplicates > 0
-                ? ` (${lootImportResult.skippedDuplicates} Duplikate übersprungen)`
-                : ""}
-              .
-            </Text>
+            <Text style={styles.cardTitle}>{importResult?.title}</Text>
+            <Text style={styles.hint}>{importResult?.subtitle}</Text>
 
-            {lootImportResult && lootImportResult.items.length > 0 ? (
+            {importResult && importResult.items.length > 0 ? (
               <ScrollView
                 style={styles.importResultList}
                 contentContainerStyle={{ gap: 8 }}
               >
-                {lootImportResult.items.map((item) => (
+                {importResult.items.map((item) => (
                   <View key={item.id} style={styles.importResultItemRow}>
                     <Text style={{ fontSize: 20 }}>{item.icon || "🎁"}</Text>
                     <View style={{ flex: 1, gap: 2 }}>
                       <View style={styles.statusHeaderRow}>
                         <Text style={[styles.bold, { flex: 1 }]}>{item.title}</Text>
-                        <Text style={styles.catalogXp}>{item.xp_cost} XP</Text>
+                        <Text style={styles.catalogXp}>{item.xpLabel}</Text>
                       </View>
+                      {!!item.meta && (
+                        <Text style={styles.hint}>{item.meta}</Text>
+                      )}
                       {!!item.description && (
                         <Text style={styles.hint}>{item.description}</Text>
                       )}
@@ -1238,14 +1437,12 @@ export const AdminScreen: React.FC<Props> = ({ campaignId }) => {
                 ))}
               </ScrollView>
             ) : (
-              <Text style={styles.hint}>
-                Alle Loots aus diesem Paket waren bereits im Belohnungspool vorhanden.
-              </Text>
+              <Text style={styles.hint}>{importResult?.emptyText}</Text>
             )}
 
             <Pressable
               style={styles.primaryBtn}
-              onPress={() => setLootImportResult(null)}
+              onPress={() => setImportResult(null)}
             >
               <Text style={styles.btnText}>OK</Text>
             </Pressable>

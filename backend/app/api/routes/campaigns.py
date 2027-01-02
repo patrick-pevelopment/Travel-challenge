@@ -100,7 +100,7 @@ async def import_packages_into_campaign(
     campaign_id: UUID,
     package_ids: list[str],
     chapter_id: Optional[UUID] = None,
-) -> tuple[int, int]:
+) -> tuple[list[Quest], int]:
     """Duplicate-free import of QuestTemplates from QuestPackages into a campaign."""
     existing_keys_result = await db.execute(
         select(Quest.template_key).where(
@@ -117,10 +117,11 @@ async def import_packages_into_campaign(
     )
     packages = packages_result.scalars().all()
 
-    imported = 0
+    imported_quests: list[Quest] = []
     skipped = 0
     for pkg in packages:
-        for tpl in pkg.templates:
+        sorted_tpls = sorted(pkg.templates, key=lambda t: (t.base_xp, t.title.lower()))
+        for tpl in sorted_tpls:
             if tpl.id in existing_keys:
                 skipped += 1
                 continue
@@ -147,9 +148,9 @@ async def import_packages_into_campaign(
             for t in tpl.assigned_types:
                 db.add(QuestAssignedType(quest_id=quest.id, quest_type_id=t.quest_type_id))
             existing_keys.add(tpl.id)
-            imported += 1
+            imported_quests.append(quest)
 
-    return imported, skipped
+    return imported_quests, skipped
 
 
 async def import_loot_templates_into_campaign(
@@ -259,10 +260,10 @@ async def import_templates_into_campaign(
     campaign_id: UUID,
     template_ids: list[str],
     chapter_id: Optional[UUID] = None,
-) -> tuple[int, int]:
+) -> tuple[list[Quest], int]:
     """Duplicate-free import of specific QuestTemplates into a campaign."""
     if not template_ids:
-        return 0, 0
+        return [], 0
 
     existing_keys_result = await db.execute(
         select(Quest.template_key).where(
@@ -276,10 +277,11 @@ async def import_templates_into_campaign(
         select(QuestTemplate)
         .options(selectinload(QuestTemplate.assigned_types))
         .where(QuestTemplate.id.in_(template_ids))
+        .order_by(QuestTemplate.base_xp.asc(), QuestTemplate.title.asc())
     )
     templates = templates_result.scalars().all()
 
-    imported = 0
+    imported_quests: list[Quest] = []
     skipped = 0
     for tpl in templates:
         if tpl.id in existing_keys:
@@ -298,6 +300,7 @@ async def import_templates_into_campaign(
             is_coop=tpl.is_coop,
             target_count=tpl.target_count,
             progress_unit=tpl.progress_unit,
+            step_goal_mode=tpl.step_goal_mode,
             lat=tpl.lat,
             lng=tpl.lng,
             radius_m=tpl.radius_m,
@@ -307,9 +310,9 @@ async def import_templates_into_campaign(
         for t in tpl.assigned_types:
             db.add(QuestAssignedType(quest_id=quest.id, quest_type_id=t.quest_type_id))
         existing_keys.add(tpl.id)
-        imported += 1
+        imported_quests.append(quest)
 
-    return imported, skipped
+    return imported_quests, skipped
 
 
 @router.get("", response_model=list[CampaignSummaryOut])

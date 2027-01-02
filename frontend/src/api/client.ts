@@ -9,6 +9,7 @@ import type {
   ChapterRecapOut,
   FeedEventOut,
   ImportLootResponse,
+  ImportPackagesResponse,
   InventoryItemOut,
   LootOverviewOut,
   LootPackageOut,
@@ -332,10 +333,22 @@ export async function importCampaignPackages(
   campaignId: string,
   packageIds: string[],
   chapterId?: string | null
-) {
-  const { data } = await api.post<{ imported_count: number; skipped_duplicates: number }>(
+): Promise<ImportPackagesResponse> {
+  const { data } = await api.post<ImportPackagesResponse>(
     `/campaigns/${campaignId}/packages/import`,
     { package_ids: packageIds, chapter_id: chapterId ?? null }
+  );
+  return data;
+}
+
+export async function importCampaignQuestTemplates(
+  campaignId: string,
+  templateIds: string[],
+  chapterId?: string | null
+): Promise<ImportPackagesResponse> {
+  const { data } = await api.post<ImportPackagesResponse>(
+    `/campaigns/${campaignId}/quests/import`,
+    { template_ids: templateIds, chapter_id: chapterId ?? null }
   );
   return data;
 }

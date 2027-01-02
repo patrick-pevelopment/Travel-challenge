@@ -1631,6 +1631,90 @@ async def test_loot_package_import_returns_imported_items_and_single_import(clie
     assert kyoto_after["already_imported_count"] == 3
 
 
+@pytest.mark.asyncio
+async def test_quest_package_import_returns_imported_items_and_single_import(client):
+    admin = await _dev_login(client, "quest_pkg_admin@example.com", "Quest Admin")
+
+    camp_resp = await client.post(
+        "/api/v1/campaigns",
+        headers=admin["headers"],
+        json={
+            "title": "Kyoto Quest Test",
+            "import_package_ids": [],
+            "seed_default_loot": False,
+        },
+    )
+    assert camp_resp.status_code == 201, camp_resp.text
+    cid = camp_resp.json()["id"]
+
+    # 1. Fetch campaign quest packages and verify Kyoto templates + already_imported flags
+    pkgs_resp = await client.get(
+        f"/api/v1/campaigns/{cid}/packages",
+        headers=admin["headers"],
+    )
+    assert pkgs_resp.status_code == 200, pkgs_resp.text
+    pkgs = pkgs_resp.json()
+    kyoto_pkg = next(p for p in pkgs if p["id"] == "kyoto")
+    assert kyoto_pkg["quest_count"] == 3
+    assert kyoto_pkg["already_imported_count"] == 0
+    assert len(kyoto_pkg["templates"]) == 3
+    assert all(t["already_imported"] is False for t in kyoto_pkg["templates"])
+
+    first_tpl = kyoto_pkg["templates"][0]
+
+    # 2. Import a single quest template from the package
+    single_resp = await client.post(
+        f"/api/v1/campaigns/{cid}/quests/import",
+        headers=admin["headers"],
+        json={"template_ids": [first_tpl["id"]]},
+    )
+    assert single_resp.status_code == 200, single_resp.text
+    single_data = single_resp.json()
+    assert single_data["imported_count"] == 1
+    assert single_data["skipped_duplicates"] == 0
+    assert len(single_data["imported_items"]) == 1
+    assert single_data["imported_items"][0]["template_key"] == first_tpl["id"]
+    assert single_data["imported_items"][0]["title"] == first_tpl["title"]
+
+    # 3. Verify package reports 1/3 imported and marks first_tpl as already_imported
+    pkgs_mid = (
+        await client.get(
+            f"/api/v1/campaigns/{cid}/packages",
+            headers=admin["headers"],
+        )
+    ).json()
+    kyoto_mid = next(p for p in pkgs_mid if p["id"] == "kyoto")
+    assert kyoto_mid["already_imported_count"] == 1
+    by_tpl = {t["id"]: t for t in kyoto_mid["templates"]}
+    assert by_tpl[first_tpl["id"]]["already_imported"] is True
+
+    # 4. Import the whole Kyoto quest package -> 2 new quests returned, 1 duplicate skipped
+    pkg_imp_resp = await client.post(
+        f"/api/v1/campaigns/{cid}/packages/import",
+        headers=admin["headers"],
+        json={"package_ids": ["kyoto"]},
+    )
+    assert pkg_imp_resp.status_code == 200, pkg_imp_resp.text
+    pkg_imp_data = pkg_imp_resp.json()
+    assert pkg_imp_data["imported_count"] == 2
+    assert pkg_imp_data["skipped_duplicates"] == 1
+    assert len(pkg_imp_data["imported_items"]) == 2
+    returned_keys = {item["template_key"] for item in pkg_imp_data["imported_items"]}
+    expected_remaining = {t["id"] for t in kyoto_pkg["templates"][1:]}
+    assert returned_keys == expected_remaining
+
+    # 5. Package now reports 3/3 imported
+    pkgs_after = (
+        await client.get(
+            f"/api/v1/campaigns/{cid}/packages",
+            headers=admin["headers"],
+        )
+    ).json()
+    kyoto_after = next(p for p in pkgs_after if p["id"] == "kyoto")
+    assert kyoto_after["already_imported_count"] == 3
+    assert all(t["already_imported"] is True for t in kyoto_after["templates"])
+
+
 
 
 

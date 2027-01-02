@@ -66,7 +66,7 @@ Dieses Dokument beschreibt den aktuellen Funktionsumfang und alle technischen As
   - Reise starten / abschließen.
   - Einladungscode & Einladungslink teilen.
   - Beitrittsanfragen verwalten und Mitgliederliste einsehen.
-  - Quest-Pakete duplikatfrei nachladen (optional direkt in ein Ziel-Kapitel) und eigene Quests inkl. Kapitel-Zuordnung verwalten.
+  - Quest-Pakete duplikatfrei nachladen (aufklappbar mit Vorschau aller enthaltenen Quests inkl. Einzel-Import pro Quest über `POST /api/v1/campaigns/{id}/quests/import` sowie Import-Ergebnis-Modal mit Liste der neu hinzugefügten Quests, optional direkt in ein Ziel-Kapitel) und eigene Quests inkl. Kapitel-Zuordnung verwalten.
   - Story-Kapitel anlegen, kommende Kapitel per Drag & Drop (`DraggableChapterList.tsx`) oder ↑/↓ umsortieren, löschen (Quests werden automatisch reise-weit), abschließen und Kapitel-Recaps einsehen.
   - Loot-Pakete (aufklappbar mit Vorschau aller enthaltenen Loots inkl. Einzel-Import pro Loot sowie Import-Ergebnis-Modal mit Liste der neu hinzugefügten Loots) und einzelne Katalog-Loots importieren sowie eigene Loots mit XP-Kosten, Scope und Ortsbezug anlegen/löschen.
 
@@ -91,9 +91,9 @@ Dieses Dokument beschreibt den aktuellen Funktionsumfang und alle technischen As
 ## 5. Quest-System & Quest-Pakete
 
 - **Hierarchische Scopes:** `general` → `country` → `city` (mit `location_ref`).
-- **Quest-Pakete & Templates (`GET /api/v1/rpg/packages`, `GET /api/v1/campaigns/{id}/packages`, `POST /api/v1/campaigns/{id}/packages/import`):**
+- **Quest-Pakete & Templates (`GET /api/v1/rpg/packages`, `GET /api/v1/campaigns/{id}/packages`, `POST /api/v1/campaigns/{id}/packages/import`, `POST /api/v1/campaigns/{id}/quests/import`):**
   - Vorbefüllte Pakete für **Allgemein (Reise-Klassiker)**, **Japan**, **Tokio**, **Kyoto**, **Osaka**, **Nara** und **Hakone**.
-  - Duplikatfreier Import ganzer Pakete oder einzelner Quest-Templates über `template_key`.
+  - Duplikatfreier Import ganzer Pakete oder einzelner Quest-Templates über `template_key` inkl. Rückgabe der konkret importierten `imported_items` (`ImportPackagesResponse`) zur Anzeige im Import-Ergebnis-Modal und `already_imported`-Markierung pro Template im aufklappbaren Paket-Viewer des `AdminScreen`.
 - **Quest-Varianten & Mechaniken:**
   - **Standard-Quests** (`max_claims = null`): Jeder Teilnehmer kann die Quest abschließen.
   - **First-Claim-Quests** (`max_claims = 1`): Nur der erste Abschluss erhält die XP (Wettlauf-Mechanik).

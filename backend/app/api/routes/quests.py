@@ -8,7 +8,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import get_active_membership, get_campaign_or_404, require_campaign_admin
-from app.api.routes.campaigns import import_packages_into_campaign
+from app.api.routes.campaigns import (
+    import_packages_into_campaign,
+    import_templates_into_campaign,
+)
 from app.api.routes.feed import serialize_feed_events
 from app.core.database import get_db
 from app.models.models import (
@@ -23,13 +26,17 @@ from app.models.models import (
     QuestPackage,
     QuestPin,
     QuestProgress,
+    QuestTemplate,
+    QuestTemplateType,
     QuestType,
     UserInventoryItem,
 )
 from app.schemas.schemas import (
     CompletionUpdateRequest,
+    ImportedQuestItemOut,
     ImportPackagesRequest,
     ImportPackagesResponse,
+    ImportQuestTemplatesRequest,
     InventoryItemOut,
     QuestClaimInfo,
     QuestCompleteRequest,
@@ -39,6 +46,7 @@ from app.schemas.schemas import (
     QuestPackageOut,
     QuestProgressOut,
     QuestProgressUpdateRequest,
+    QuestTemplateOut,
     QuestTypeOut,
     QuestUpdateRequest,
 )
@@ -75,12 +83,45 @@ async def list_campaign_packages(
 
     pkgs_res = await db.execute(
         select(QuestPackage)
-        .options(selectinload(QuestPackage.templates))
+        .options(
+            selectinload(QuestPackage.templates)
+            .selectinload(QuestTemplate.assigned_types)
+            .selectinload(QuestTemplateType.quest_type)
+        )
         .order_by(QuestPackage.scope, QuestPackage.name)
     )
+    scope_order = {"general": 0, "country": 1, "city": 2}
+    pkgs = sorted(
+        pkgs_res.scalars().all(),
+        key=lambda p: (scope_order.get(p.scope, 9), p.name.lower()),
+    )
     out: list[QuestPackageOut] = []
-    for pkg in pkgs_res.scalars().all():
-        already = sum(1 for t in pkg.templates if t.id in existing_keys)
+    for pkg in pkgs:
+        sorted_tpls = sorted(pkg.templates, key=lambda t: (t.base_xp, t.title.lower()))
+        already = sum(1 for t in sorted_tpls if t.id in existing_keys)
+        tpl_outs = [
+            QuestTemplateOut(
+                id=t.id,
+                package_id=t.package_id,
+                title=t.title,
+                description=t.description,
+                scope=t.scope,  # type: ignore[arg-type]
+                location_ref=t.location_ref,
+                base_xp=t.base_xp,
+                max_claims=t.max_claims,
+                is_coop=t.is_coop,
+                target_count=t.target_count,
+                progress_unit=t.progress_unit,
+                step_goal_mode=t.step_goal_mode,  # type: ignore[arg-type]
+                types=[
+                    QuestTypeOut.model_validate(at.quest_type)
+                    for at in t.assigned_types
+                    if at.quest_type is not None
+                ],
+                already_imported=t.id in existing_keys,
+            )
+            for t in sorted_tpls
+        ]
         out.append(
             QuestPackageOut(
                 id=pkg.id,
@@ -89,8 +130,9 @@ async def list_campaign_packages(
                 scope=pkg.scope,  # type: ignore[arg-type]
                 location_ref=pkg.location_ref,
                 icon=pkg.icon,
-                quest_count=len(pkg.templates),
+                quest_count=len(sorted_tpls),
                 already_imported_count=already,
+                templates=tpl_outs,
             )
         )
     return out
@@ -138,11 +180,36 @@ async def import_campaign_packages(
     db: AsyncSession = Depends(get_db),
 ):
     await _validate_assignable_chapter(db, campaign_id, payload.chapter_id)
-    imported, skipped = await import_packages_into_campaign(
+    imported_quests, skipped = await import_packages_into_campaign(
         db, campaign_id, payload.package_ids, chapter_id=payload.chapter_id
     )
+    serialized = [ImportedQuestItemOut.model_validate(q) for q in imported_quests]
     await db.commit()
-    return ImportPackagesResponse(imported_count=imported, skipped_duplicates=skipped)
+    return ImportPackagesResponse(
+        imported_count=len(serialized),
+        skipped_duplicates=skipped,
+        imported_items=serialized,
+    )
+
+
+@router.post("/quests/import", response_model=ImportPackagesResponse)
+async def import_campaign_quest_templates(
+    campaign_id: UUID,
+    payload: ImportQuestTemplatesRequest,
+    _admin: CampaignMember = Depends(require_campaign_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    await _validate_assignable_chapter(db, campaign_id, payload.chapter_id)
+    imported_quests, skipped = await import_templates_into_campaign(
+        db, campaign_id, payload.template_ids, chapter_id=payload.chapter_id
+    )
+    serialized = [ImportedQuestItemOut.model_validate(q) for q in imported_quests]
+    await db.commit()
+    return ImportPackagesResponse(
+        imported_count=len(serialized),
+        skipped_duplicates=skipped,
+        imported_items=serialized,
+    )
 
 
 @router.get("/quests", response_model=list[QuestOut])

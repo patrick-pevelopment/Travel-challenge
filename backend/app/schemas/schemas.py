@@ -341,6 +341,7 @@ class QuestTemplateOut(BaseModel):
     progress_unit: Optional[str] = None
     step_goal_mode: Optional[StepGoalMode] = None
     types: list[QuestTypeOut] = Field(default_factory=list)
+    already_imported: bool = False
 
 
 class QuestPackageOut(BaseModel):
@@ -355,14 +356,37 @@ class QuestPackageOut(BaseModel):
     templates: list[QuestTemplateOut] = Field(default_factory=list)
 
 
+class ImportedQuestItemOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    template_key: Optional[str] = None
+    title: str
+    description: Optional[str] = None
+    scope: Literal["general", "country", "city"] = "general"
+    location_ref: Optional[str] = None
+    base_xp: int
+    max_claims: Optional[int] = None
+    is_coop: bool = False
+    target_count: int = 1
+    progress_unit: Optional[str] = None
+    step_goal_mode: Optional[StepGoalMode] = None
+
+
 class ImportPackagesRequest(BaseModel):
     package_ids: list[str] = Field(..., min_length=1)
+    chapter_id: Optional[UUID] = None
+
+
+class ImportQuestTemplatesRequest(BaseModel):
+    template_ids: list[str] = Field(..., min_length=1)
     chapter_id: Optional[UUID] = None
 
 
 class ImportPackagesResponse(BaseModel):
     imported_count: int
     skipped_duplicates: int
+    imported_items: list[ImportedQuestItemOut] = Field(default_factory=list)
 
 
 class QuestCreateRequest(BaseModel):
