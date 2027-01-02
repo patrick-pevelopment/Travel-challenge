@@ -1,18 +1,46 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  TurboModuleRegistry,
+  UIManager,
   View,
 } from "react-native";
-import { WebView, type WebViewMessageEvent } from "react-native-webview";
+import type { WebView as WebViewType, WebViewMessageEvent } from "react-native-webview";
 import { theme } from "../theme";
 import type { FeedEventOut } from "../types/api";
 import { formatCoordinates } from "../utils/exifGps";
 import { PolaroidCard } from "./PolaroidCard";
+
+let cachedNativeWebView: React.ComponentType<any> | null | undefined;
+
+function getNativeWebViewComponent(): React.ComponentType<any> | null {
+  if (Platform.OS === "web") return null;
+  if (cachedNativeWebView !== undefined) return cachedNativeWebView;
+  try {
+    // Guard before requiring react-native-webview: its top-level module calls
+    // TurboModuleRegistry.getEnforcing("RNCWebViewModule"), which crashes OTA
+    // bundles running on older APK builds that do not include react-native-webview.
+    const hasTurboModule = Boolean(TurboModuleRegistry.get?.("RNCWebViewModule"));
+    const hasViewManager = Boolean(UIManager.getViewManagerConfig?.("RNCWebView"));
+    if (!hasTurboModule && !hasViewManager) {
+      cachedNativeWebView = null;
+      return null;
+    }
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const mod = require("react-native-webview");
+    cachedNativeWebView = mod?.WebView || mod?.default || null;
+    return cachedNativeWebView ?? null;
+  } catch {
+    cachedNativeWebView = null;
+    return null;
+  }
+}
 
 interface Props {
   events: FeedEventOut[];
@@ -264,7 +292,8 @@ export const QuestMapView: React.FC<Props> = ({
   onOpenChapterRecap,
   onSwitchToList,
 }) => {
-  const webViewRef = useRef<WebView | null>(null);
+  const webViewRef = useRef<WebViewType | null>(null);
+  const NativeWebView = useMemo(() => getNativeWebViewComponent(), []);
   const [selectedEventId, setSelectedEventId] = useState<string | null>(focusedEventId || null);
   const [showRoute, setShowRoute] = useState(true);
   const [mapLoading, setMapLoading] = useState(true);
@@ -390,6 +419,47 @@ export const QuestMapView: React.FC<Props> = ({
 
   const selectedEvent = selectedEventId ? eventsById.get(selectedEventId) || null : null;
 
+  if (Platform.OS !== "web" && !NativeWebView) {
+    return (
+      <ScrollView style={styles.container} contentContainerStyle={styles.fallbackContent}>
+        <View style={styles.emptyCard}>
+          <Text style={styles.emptyIcon}>🗺️</Text>
+          <Text style={styles.emptyTitle}>Interaktive Karte benötigt App-Update</Text>
+          <Text style={styles.emptyDesc}>
+            Deine installierte App-Version enthält noch kein natives WebView-Modul. Nach dem Installieren der nächsten APK erscheint hier die interaktive Reisekarte. Deine {geoEvents.length}{" "}
+            {geoEvents.length === 1 ? "Quest-Ort" : "Quest-Orte"} kannst du schon jetzt direkt in Maps öffnen:
+          </Text>
+          <Pressable style={styles.backToListBtn} onPress={onSwitchToList}>
+            <Text style={styles.backToListBtnText}>Zur Feed-Liste wechseln</Text>
+          </Pressable>
+        </View>
+
+        {geoEvents.map((ev) => (
+          <View key={ev.id} style={styles.fallbackPinCard}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.fallbackPinTitle}>
+                {ev.quest_title || "Quest abgeschlossen"}
+              </Text>
+              <Text style={styles.fallbackPinMeta}>
+                {ev.character_name} · 📍 {formatCoordinates(ev.completed_lat!, ev.completed_lng!)}
+              </Text>
+            </View>
+            <Pressable
+              style={styles.openMapsBtn}
+              onPress={() =>
+                Linking.openURL(
+                  `https://www.google.com/maps/search/?api=1&query=${ev.completed_lat},${ev.completed_lng}`
+                ).catch(() => {})
+              }
+            >
+              <Text style={styles.openMapsBtnText}>Maps ↗</Text>
+            </Pressable>
+          </View>
+        ))}
+      </ScrollView>
+    );
+  }
+
   return (
     <View style={styles.container}>
       <View style={styles.mapWrap}>
@@ -399,8 +469,8 @@ export const QuestMapView: React.FC<Props> = ({
             style={{ width: "100%", height: "100%", border: "none" }}
             title="Reisekarte"
           />
-        ) : (
-          <WebView
+        ) : NativeWebView ? (
+          <NativeWebView
             ref={webViewRef}
             originWhitelist={["*"]}
             source={{ html }}
@@ -414,7 +484,7 @@ export const QuestMapView: React.FC<Props> = ({
               setMapError("Kartenansicht konnte nicht geladen werden.");
             }}
           />
-        )}
+        ) : null}
 
         {/* Top Map Controls */}
         <View style={styles.topControls} pointerEvents="box-none">
@@ -688,5 +758,41 @@ const styles = StyleSheet.create({
     color: "#FFFFFF",
     fontWeight: "800",
     fontSize: 13.5,
+  },
+  fallbackContent: {
+    padding: 16,
+    gap: 10,
+    paddingBottom: 28,
+  },
+  fallbackPinCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: theme.colors.surface,
+    borderRadius: theme.radius.md,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+  },
+  fallbackPinTitle: {
+    fontSize: 14,
+    fontWeight: "800",
+    color: theme.colors.ink,
+  },
+  fallbackPinMeta: {
+    fontSize: 12,
+    color: theme.colors.inkMuted,
+    marginTop: 2,
+  },
+  openMapsBtn: {
+    backgroundColor: theme.colors.accentSoft,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: theme.radius.pill,
+  },
+  openMapsBtnText: {
+    color: theme.colors.accent,
+    fontWeight: "800",
+    fontSize: 12,
   },
 });
