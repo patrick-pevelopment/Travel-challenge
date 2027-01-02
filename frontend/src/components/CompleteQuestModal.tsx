@@ -17,6 +17,7 @@ import { completeQuestApi, updateCompletionApi, uploadPolaroid } from "../api/cl
 import { enqueueOfflineCompletion } from "../offline/db";
 import { theme } from "../theme";
 import type { QuestCompleteResponse, QuestOut } from "../types/api";
+import { extractGpsFromExif, formatCoordinates, type ExifGpsCoords } from "../utils/exifGps";
 import { PolaroidPreviewOverlay } from "./PolaroidPreviewOverlay";
 
 interface Props {
@@ -43,10 +44,12 @@ export const CompleteQuestModal: React.FC<Props> = ({
   const [note, setNote] = useState("");
   const [originalUri, setOriginalUri] = useState<string | null>(null);
   const [compressedUri, setCompressedUri] = useState<string | null>(null);
+  const [photoCoords, setPhotoCoords] = useState<ExifGpsCoords | null>(null);
   const [existingPolaroidUrl, setExistingPolaroidUrl] = useState<string | null>(null);
   const [pendingPhoto, setPendingPhoto] = useState<{
     originalUri: string;
     compressedUri: string;
+    coords: ExifGpsCoords | null;
   } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [pickingImage, setPickingImage] = useState(false);
@@ -57,6 +60,7 @@ export const CompleteQuestModal: React.FC<Props> = ({
       setExistingPolaroidUrl(mode === "edit" ? initialPolaroidUrl || null : null);
       setOriginalUri(null);
       setCompressedUri(null);
+      setPhotoCoords(null);
       setPendingPhoto(null);
     }
   }, [visible, quest?.id, mode, initialNote, initialPolaroidUrl]);
@@ -67,6 +71,7 @@ export const CompleteQuestModal: React.FC<Props> = ({
     setNote("");
     setOriginalUri(null);
     setCompressedUri(null);
+    setPhotoCoords(null);
     setExistingPolaroidUrl(null);
     setPendingPhoto(null);
     setPickingImage(false);
@@ -115,11 +120,14 @@ export const CompleteQuestModal: React.FC<Props> = ({
       }
 
       const result = fromCamera
-        ? await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.9 })
-        : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 0.9 });
+        ? await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.9, exif: true })
+        : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 0.9, exif: true });
 
       if (result.canceled || !result.assets?.[0]) return;
       const asset = result.assets[0];
+      const extractedCoords = extractGpsFromExif(
+        asset.exif as Record<string, unknown> | null | undefined
+      );
 
       // Client-side compression: max 1200px width/height, JPEG 75% (fast mobile upload)
       const resizeAction =
@@ -136,6 +144,7 @@ export const CompleteQuestModal: React.FC<Props> = ({
       setPendingPhoto({
         originalUri: asset.uri,
         compressedUri: manipulated.uri,
+        coords: extractedCoords,
       });
     } catch (err: any) {
       const detail = err?.message || "Unbekannter Fehler beim Öffnen der Kamera/Galerie.";
@@ -162,6 +171,8 @@ export const CompleteQuestModal: React.FC<Props> = ({
           note: note.trim() || undefined,
           polaroid_url: polaroidUrl,
           original_local_uri: originalUri || undefined,
+          completed_lat: photoCoords?.lat,
+          completed_lng: photoCoords?.lng,
         });
         resetAndClose();
         onSuccess(res, false);
@@ -170,6 +181,8 @@ export const CompleteQuestModal: React.FC<Props> = ({
           note: note.trim() || undefined,
           polaroid_url: polaroidUrl,
           original_local_uri: originalUri || undefined,
+          completed_lat: photoCoords?.lat,
+          completed_lng: photoCoords?.lng,
         });
         resetAndClose();
         onSuccess(res, false);
@@ -184,6 +197,8 @@ export const CompleteQuestModal: React.FC<Props> = ({
           note: note.trim() || undefined,
           compressedLocalUri: compressedUri || undefined,
           originalLocalUri: originalUri || undefined,
+          completedLat: photoCoords?.lat,
+          completedLng: photoCoords?.lng,
         });
         resetAndClose();
         onSuccess(null, true);
@@ -211,6 +226,7 @@ export const CompleteQuestModal: React.FC<Props> = ({
           onAccept={() => {
             setOriginalUri(pendingPhoto.originalUri);
             setCompressedUri(pendingPhoto.compressedUri);
+            setPhotoCoords(pendingPhoto.coords);
             setPendingPhoto(null);
           }}
           onDiscard={() => setPendingPhoto(null)}
@@ -258,16 +274,32 @@ export const CompleteQuestModal: React.FC<Props> = ({
                         setPendingPhoto({
                           originalUri: originalUri || compressedUri,
                           compressedUri,
+                          coords: photoCoords,
                         })
                       }
                     >
                       <Image source={{ uri: compressedUri }} style={styles.previewImg} />
                     </Pressable>
+                    {photoCoords ? (
+                      <View style={styles.gpsBadgeRow}>
+                        <Text style={styles.gpsBadgeText}>
+                          📍 Foto-Standort erkannt ({formatCoordinates(photoCoords.lat, photoCoords.lng)})
+                        </Text>
+                        <Pressable onPress={() => setPhotoCoords(null)} hitSlop={8}>
+                          <Text style={styles.gpsClearText}>Entfernen</Text>
+                        </Pressable>
+                      </View>
+                    ) : (
+                      <Text style={styles.gpsMissingText}>
+                        ℹ️ Keine GPS-Daten in den Foto-EXIF-Infos gefunden
+                      </Text>
+                    )}
                     <Pressable
                       style={styles.removePhoto}
                       onPress={() => {
                         setCompressedUri(null);
                         setOriginalUri(null);
+                        setPhotoCoords(null);
                       }}
                     >
                       <Text style={styles.removePhotoText}>✕ Foto entfernen</Text>
@@ -382,6 +414,34 @@ const styles = StyleSheet.create({
     color: theme.colors.danger,
     fontWeight: "700",
     fontSize: 12,
+  },
+  gpsBadgeRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    backgroundColor: theme.colors.accentSoft,
+    borderTopWidth: 1,
+    borderColor: theme.colors.border,
+  },
+  gpsBadgeText: {
+    flex: 1,
+    color: theme.colors.accent,
+    fontWeight: "700",
+    fontSize: 12,
+  },
+  gpsClearText: {
+    color: theme.colors.inkMuted,
+    fontWeight: "700",
+    fontSize: 11.5,
+  },
+  gpsMissingText: {
+    paddingHorizontal: 10,
+    paddingTop: 6,
+    color: theme.colors.inkMuted,
+    fontSize: 11.5,
   },
   existingPhotoHint: {
     color: theme.colors.inkMuted,

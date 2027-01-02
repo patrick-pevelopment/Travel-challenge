@@ -33,6 +33,8 @@ export async function flushSyncQueue(): Promise<{ synced: number; remaining: num
           note: item.note || undefined,
           polaroid_url: polaroidUrl,
           original_local_uri: item.original_local_uri || undefined,
+          completed_lat: item.completed_lat ?? undefined,
+          completed_lng: item.completed_lng ?? undefined,
           client_completed_at: item.client_completed_at,
         });
         await removeQueuedCompletion(item.id);

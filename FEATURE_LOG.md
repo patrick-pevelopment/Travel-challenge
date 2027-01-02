@@ -116,12 +116,14 @@ Dieses Dokument beschreibt den aktuellen Funktionsumfang und alle technischen As
 ## 6. Polaroid-Abschluss, Medien & Live-Reise-Feed
 
 - **Polaroid-Abschluss-Modal (`frontend/src/components/CompleteQuestModal.tsx`):**
-  - Optionale Notiz und optionales Beweis-/Erinnerungsfoto (Kamera oder Galerie via `expo-image-picker`, `expo-image-manipulator` und nativem `expo-file-system` für `AppDirectories` / Cache-Verzeichnis).
-  - Clientseitige Bildkomprimierung (max. 1200 px, JPEG ~75 %) bei Erhalt der lokalen Original-URI.
+  - Optionale Notiz und optionales Beweis-/Erinnerungsfoto (Kamera oder Galerie via `expo-image-picker` mit `exif: true`, `expo-image-manipulator` und nativem `expo-file-system` für `AppDirectories` / Cache-Verzeichnis).
+  - **EXIF-GPS-Extraktion (`frontend/src/utils/exifGps.ts`):** Liest beim Auswählen/Aufnehmen eines Fotos vorhandene GPS-Koordinaten (`GPSLatitude`/`GPSLongitude` inkl. Hemisphären-Ref, Dezimal-, Rational- & DMS-Formaten) vor der Bildkomprimierung aus, zeigt den erkannten Standort im Modal an (optional entfernbar) und speichert `completed_lat`/`completed_lng` am `FeedEvent` (inkl. Offline-`SyncQueue` in `frontend/src/offline/db.ts` und Android-Berechtigung `ACCESS_MEDIA_LOCATION` in `frontend/app.json`).
+  - Clientseitige Bildkomprimierung (max. 1200 px, JPEG ~75 %) bei Erhalt der lokalen Original-URI (Roh-EXIF-Daten werden beim Upload entfernt).
   - Vollbild-Vorschau-Overlay (`PolaroidPreviewOverlay.tsx`) und Lightbox (`ImageLightboxModal.tsx`).
 - **Medien-Upload (`POST /api/v1/media/upload`):** Multipart-Upload in GCS oder lokales `/media`-Verzeichnis mit Rückgabe der öffentlichen URL.
-- **Live-Reise-Feed (`frontend/src/screens/FeedScreen.tsx`, `PolaroidCard.tsx`):**
-  - Chronologischer Gruppen-Feed (Tab „Reise-Feed“) für Quest-Abschlüsse, Level-Ups, Kapitel-Meilensteine und protokollierte Loot-Einlösungen.
+- **Live-Reise-Feed & Quest-Karte (`frontend/src/screens/FeedScreen.tsx`, `PolaroidCard.tsx`, `QuestMapView.tsx`):**
+  - Chronologischer Gruppen-Feed (Tab „Reise-Feed“) mit **Umschalter „📰 Liste / 🗺️ Karte“** (inkl. Pin-Zähler) für Quest-Abschlüsse, Level-Ups, Kapitel-Meilensteine und protokollierte Loot-Einlösungen.
+  - **Interaktive Leaflet-Karte (`QuestMapView.tsx`, `react-native-webview`):** Zeigt alle abgeschlossenen Quests mit Foto-EXIF-Standort als Polaroid-Thumbnail-Pins auf OpenStreetMap/CartoDB-Voyager-Kacheln inkl. umschaltbarer chronologischer Reiseroute, „Alle zeigen“-Zoom, Tippen auf Pins für Detail-Bottom-Sheet (volle `PolaroidCard` mit Lightbox & Reaktionen) sowie Direkt-Sprung „📍 Auf der Karte anzeigen“ aus einzelnen Feed-Karten.
   - Polaroid-Darstellung (inkl. Vollbild-Lightbox beim Antippen) und Emoji-Reaktionen (`🔥`, `😂`, `👏`, `❤️`) sowohl für Quest-Abschlüsse als auch für Loot-Einlösungen (`loot_redeemed`, mit Gold-Akzent, Loot-Icon/-Titel, XP-Badge, optionaler Beschreibung, Polaroid-Foto und Notiz).
 
 ---

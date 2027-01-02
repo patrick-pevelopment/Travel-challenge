@@ -8,6 +8,8 @@ export interface QueuedCompletion {
   note: string | null;
   compressed_local_uri: string | null;
   original_local_uri: string | null;
+  completed_lat: number | null;
+  completed_lng: number | null;
   client_completed_at: string;
   created_at: string;
 }
@@ -31,10 +33,21 @@ async function getDb(): Promise<SQLite.SQLiteDatabase | null> {
       note TEXT,
       compressed_local_uri TEXT,
       original_local_uri TEXT,
+      completed_lat REAL,
+      completed_lng REAL,
       client_completed_at TEXT NOT NULL,
       created_at TEXT NOT NULL
     );
   `);
+  // Idempotent migration for existing local SQLite databases
+  const cols = await dbInstance.getAllAsync<{ name: string }>(`PRAGMA table_info(sync_queue)`);
+  const colNames = new Set(cols.map((c) => c.name));
+  if (!colNames.has("completed_lat")) {
+    await dbInstance.execAsync(`ALTER TABLE sync_queue ADD COLUMN completed_lat REAL;`);
+  }
+  if (!colNames.has("completed_lng")) {
+    await dbInstance.execAsync(`ALTER TABLE sync_queue ADD COLUMN completed_lng REAL;`);
+  }
   return dbInstance;
 }
 
@@ -70,18 +83,22 @@ export async function enqueueOfflineCompletion(item: {
   note?: string;
   compressedLocalUri?: string;
   originalLocalUri?: string;
+  completedLat?: number;
+  completedLng?: number;
 }): Promise<void> {
   const db = await getDb();
   if (!db) return;
   const now = new Date().toISOString();
   await db.runAsync(
-    `INSERT INTO sync_queue (campaign_id, quest_id, note, compressed_local_uri, original_local_uri, client_completed_at, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO sync_queue (campaign_id, quest_id, note, compressed_local_uri, original_local_uri, completed_lat, completed_lng, client_completed_at, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     item.campaignId,
     item.questId,
     item.note ?? null,
     item.compressedLocalUri ?? null,
     item.originalLocalUri ?? null,
+    item.completedLat ?? null,
+    item.completedLng ?? null,
     now,
     now
   );

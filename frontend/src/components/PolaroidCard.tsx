@@ -11,6 +11,7 @@ interface Props {
   event: FeedEventOut;
   onToggleReaction: (eventId: string, emoji: string) => void;
   onOpenChapterRecap?: (chapterId: string) => void;
+  onFocusOnMap?: (event: FeedEventOut) => void;
 }
 
 function formatTime(iso: string): string {
@@ -31,6 +32,7 @@ export const PolaroidCard: React.FC<Props> = ({
   event,
   onToggleReaction,
   onOpenChapterRecap,
+  onFocusOnMap,
 }) => {
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [imageLoadFailed, setImageLoadFailed] = useState(false);
@@ -209,6 +211,18 @@ export const PolaroidCard: React.FC<Props> = ({
 
         {displayNote ? <Text style={styles.note}>„{displayNote}“</Text> : null}
 
+        {!isLootRedemption &&
+        typeof event.completed_lat === "number" &&
+        typeof event.completed_lng === "number" &&
+        onFocusOnMap ? (
+          <Pressable
+            style={styles.mapJumpBtn}
+            onPress={() => onFocusOnMap(event)}
+          >
+            <Text style={styles.mapJumpBtnText}>📍 Auf der Karte anzeigen</Text>
+          </Pressable>
+        ) : null}
+
         <View style={styles.reactionBar}>
           {QUICK_EMOJIS.map((emoji) => {
             const existing = reactionsByEmoji.get(emoji);
@@ -261,6 +275,19 @@ const styles = StyleSheet.create({
   lootBadgeText: {
     color: theme.colors.gold,
     fontWeight: "800",
+    fontSize: 12,
+  },
+  mapJumpBtn: {
+    alignSelf: "flex-start",
+    backgroundColor: theme.colors.accentSoft,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: theme.radius.pill,
+    marginTop: 4,
+  },
+  mapJumpBtnText: {
+    color: theme.colors.accent,
+    fontWeight: "700",
     fontSize: 12,
   },
   lootDesc: {

@@ -8,6 +8,13 @@ Das Format orientiert sich an [Keep a Changelog](https://keepachangelog.com/de/1
 ## [Unreleased]
 
 ### Added
+- **Foto-EXIF-Geo-Daten & interaktive Leaflet-Quest-Karte im Reise-Feed (`exifGps.ts`, `QuestMapView.tsx`, `CompleteQuestModal.tsx`, `FeedScreen.tsx`, `PolaroidCard.tsx`, `models.py`, `schemas.py`, `quests.py`, `feed.py`, `main.py`):**
+  - Neue optionale Felder `feed_events.completed_lat` und `feed_events.completed_lng` (inkl. idempotenter Startup-Schemamigration in `backend/app/main.py`), unterstützt in `POST /api/v1/campaigns/{id}/quests/{quest_id}/complete`, `PATCH /api/v1/campaigns/{id}/quests/{quest_id}/completion` (inkl. `clear_location`) und `FeedEventOut`.
+  - Neues Utility `frontend/src/utils/exifGps.ts`: Liest beim Auswählen/Aufnehmen von Quest-Fotos via `expo-image-picker` (`exif: true`) vorhandene GPS-EXIF-Daten (Dezimal-, Rational- & DMS-Formate inkl. N/S/E/W-Ref) **vor** der clientseitigen Bildkomprimierung aus; zeigt den erkannten Standort im `CompleteQuestModal` an (optional entfernbar) und speichert ihn auch offline-fähig in `frontend/src/offline/db.ts` (`sync_queue`).
+  - `android.permission.ACCESS_MEDIA_LOCATION` in `frontend/app.json` ergänzt, damit Android 10+ GPS-EXIF-Daten aus Galerie-Fotos nicht redigiert.
+  - Neue Leaflet-Kartenansicht `QuestMapView.tsx` (via `react-native-webview` auf Mobilgeräten und `iframe` im Web) mit OpenStreetMap/CartoDB-Voyager-Kacheln, Polaroid-Thumbnail-Pins, umschaltbarer chronologischer Reiseroute, „Alle zeigen“-Zoom und nativem Detail-Bottom-Sheet (`PolaroidCard` inkl. Lightbox & Reaktionen).
+  - Neuer Umschalter **„📰 Liste / 🗺️ Karte“** (inkl. Pin-Zähler) im `FeedScreen` sowie `📍 Auf der Karte anzeigen`-Shortcut direkt an geotaggten `PolaroidCard`-Einträgen.
+  - Neuer Backend-Integrationstest `test_quest_completion_photo_exif_coordinates` in `backend/tests/test_travel_quest.py`.
 - **Protokollierte Loot-Einlösung mit Polaroid & Notiz im Reise-Feed (`RedeemLootModal.tsx`, `LootScreen.tsx`, `PolaroidCard.tsx`, `loot.py`, `feed.py`, `models.py`, `schemas.py`, `main.py`):**
   - Neues optionales Feld `feed_events.inventory_item_id` (inkl. idempotenter Startup-Schemamigration in `backend/app/main.py`) verknüpft `loot_redeemed`-Feed-Events direkt mit dem eingelösten `UserInventoryItem`.
   - `POST /api/v1/campaigns/{id}/loot/inventory/{item_id}/redeem` akzeptiert nun optional `note`, `polaroid_url`, `original_local_uri` und `client_completed_at` (abwärtskompatibel bei leerem Body); neuer Endpunkt `PATCH /api/v1/campaigns/{id}/loot/inventory/{item_id}/redemption` ermöglicht das nachträgliche Bearbeiten von Foto und Notiz.

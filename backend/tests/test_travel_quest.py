@@ -1968,6 +1968,82 @@ async def test_loot_redemption_with_polaroid_note_feed_and_edit(client):
     assert loot_ev_after["polaroid_url"] == "https://cdn.example.com/ramen-loot-v2.jpg"
 
 
+@pytest.mark.asyncio
+async def test_quest_completion_photo_exif_coordinates(client):
+    admin = await _dev_login(client, "geo-admin@example.com", "GeoAdmin")
+    create_resp = await client.post(
+        "/api/v1/campaigns",
+        headers=admin["headers"],
+        json={
+            "title": "Japan Geo Map Trip",
+            "location": "Japan",
+            "class_id": "map_ranger",
+            "import_package_ids": [],
+            "seed_default_loot": False,
+        },
+    )
+    assert create_resp.status_code == 201, create_resp.text
+    cid = create_resp.json()["id"]
+
+    await client.post(f"/api/v1/campaigns/{cid}/start", headers=admin["headers"])
+
+    q_resp = await client.post(
+        f"/api/v1/campaigns/{cid}/quests",
+        headers=admin["headers"],
+        json={
+            "title": "Shibuya Crossing Polaroid",
+            "scope": "city",
+            "location_ref": "Tokio",
+            "base_xp": 150,
+            "type_ids": ["explorer"],
+        },
+    )
+    assert q_resp.status_code == 201, q_resp.text
+    qid = q_resp.json()["id"]
+
+    # 1. Complete quest with EXIF coordinates
+    comp_resp = await client.post(
+        f"/api/v1/campaigns/{cid}/quests/{qid}/complete",
+        headers=admin["headers"],
+        json={
+            "note": "Direkt an der Kreuzung!",
+            "polaroid_url": "https://cdn.example.com/shibuya.jpg",
+            "completed_lat": 35.659482,
+            "completed_lng": 139.700559,
+        },
+    )
+    assert comp_resp.status_code == 200, comp_resp.text
+    ev = comp_resp.json()["event"]
+    assert ev["completed_lat"] == pytest.approx(35.659482)
+    assert ev["completed_lng"] == pytest.approx(139.700559)
+
+    # 2. Feed returns coordinates for map rendering
+    feed = (await client.get(f"/api/v1/campaigns/{cid}/feed", headers=admin["headers"])).json()
+    feed_ev = next(e for e in feed if e["id"] == ev["id"])
+    assert feed_ev["completed_lat"] == pytest.approx(35.659482)
+    assert feed_ev["completed_lng"] == pytest.approx(139.700559)
+
+    # 3. Updating completion can update coordinates or clear location
+    upd_resp = await client.patch(
+        f"/api/v1/campaigns/{cid}/quests/{qid}/completion",
+        headers=admin["headers"],
+        json={"completed_lat": 35.011636, "completed_lng": 135.768029},
+    )
+    assert upd_resp.status_code == 200, upd_resp.text
+    assert upd_resp.json()["event"]["completed_lat"] == pytest.approx(35.011636)
+    assert upd_resp.json()["event"]["completed_lng"] == pytest.approx(135.768029)
+
+    clear_resp = await client.patch(
+        f"/api/v1/campaigns/{cid}/quests/{qid}/completion",
+        headers=admin["headers"],
+        json={"clear_location": True},
+    )
+    assert clear_resp.status_code == 200, clear_resp.text
+    assert clear_resp.json()["event"]["completed_lat"] is None
+    assert clear_resp.json()["event"]["completed_lng"] is None
+
+
+
 
 
 
