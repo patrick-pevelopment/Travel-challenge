@@ -163,13 +163,13 @@ export const AvatarBuilderContent: React.FC<ContentProps> = ({ value, onChange }
           <>
             {renderStyleGrid("gender", GENDER_OPTIONS, "full", "Ausdruck / Stil (neutral)")}
             {renderStyleGrid("body_type", BODY_TYPE_OPTIONS, "full", "Körpertyp")}
+            {renderColorPicker("skin_tone", SKIN_TONE_OPTIONS, "Hautton")}
           </>
         );
       case "head":
         return (
           <>
             {renderStyleGrid("head_shape", HEAD_SHAPE_OPTIONS, "portrait", "Kopfform")}
-            {renderColorPicker("skin_tone", SKIN_TONE_OPTIONS, "Hautton")}
           </>
         );
       case "eyes":
