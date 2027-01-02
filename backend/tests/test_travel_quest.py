@@ -1715,6 +1715,119 @@ async def test_quest_package_import_returns_imported_items_and_single_import(cli
     assert all(t["already_imported"] is True for t in kyoto_after["templates"])
 
 
+@pytest.mark.asyncio
+async def test_join_deeplink_and_app_download_dev_and_store_modes(client, monkeypatch):
+    from app.core.config import Settings
+    from app.services import app_download
+
+    app_download.clear_download_cache()
+
+    # 1. Dev-Modus mit gemockter EAS API (ai-draft APK)
+    dev_settings = Settings(
+        APP_DOWNLOAD_MODE="dev",
+        EXPO_TOKEN="fake-expo-token",
+        EXPO_PROJECT_ID="21e65d03-91bd-427e-825f-7e73357155b4",
+        EXPO_ANDROID_BUILD_PROFILE="development",
+        EXPO_ANDROID_BUILD_CHANNEL="ai-draft",
+        EXPO_BUILD_CACHE_TTL_SECONDS=600,
+    )
+    monkeypatch.setattr("app.main.get_settings", lambda: dev_settings)
+
+    eas_calls = []
+
+    async def fake_query_eas_builds(*, expo_token, project_id, build_profile, channel):
+        eas_calls.append((project_id, build_profile, channel))
+        return [
+            {
+                "id": "build-123",
+                "status": "FINISHED",
+                "platform": "ANDROID",
+                "buildProfile": "development",
+                "channel": "ai-draft",
+                "appVersion": "1.0.0",
+                "completedAt": "2027-01-02T17:00:00Z",
+                "artifacts": {
+                    "applicationArchiveUrl": "https://expo.dev/artifacts/eas/latest-ai-draft.apk",
+                },
+            }
+        ]
+
+    monkeypatch.setattr(app_download, "_query_eas_builds", fake_query_eas_builds)
+
+    # /download/android leitet direkt auf die neueste EAS-APK weiter
+    dl_resp = await client.get("/download/android", follow_redirects=False)
+    assert dl_resp.status_code == 302
+    assert dl_resp.headers["location"] == "https://expo.dev/artifacts/eas/latest-ai-draft.apk"
+    assert dl_resp.headers["cache-control"] == "no-store"
+
+    # /download/info liefert Metadaten und nutzt den Cache (kein zweiter EAS-Call)
+    info_resp = await client.get("/download/info")
+    assert info_resp.status_code == 200
+    info = info_resp.json()
+    assert info["mode"] == "dev"
+    assert info["android"]["available"] is True
+    assert info["android"]["source"] == "eas_api"
+    assert info["android"]["channel"] == "ai-draft"
+    assert info["android"]["app_version"] == "1.0.0"
+    assert info["ios"]["available"] is False
+    assert len(eas_calls) == 1
+
+    # /join/{code} zeigt APK-Download-Button und Build-Hinweis
+    join_resp = await client.get("/join/AB12CD")
+    assert join_resp.status_code == 200
+    assert 'href="/download/android"' in join_resp.text
+    assert "Android-App herunterladen (APK)" in join_resp.text
+    assert "ai-draft · v1.0.0" in join_resp.text
+
+    # 2. Dev-Modus ohne EXPO_TOKEN -> Fallback-URL greift
+    app_download.clear_download_cache()
+    fallback_settings = Settings(
+        APP_DOWNLOAD_MODE="dev",
+        EXPO_TOKEN="",
+        ANDROID_APK_FALLBACK_URL="https://storage.googleapis.com/travel-quest-dev-media/latest.apk",
+    )
+    monkeypatch.setattr("app.main.get_settings", lambda: fallback_settings)
+
+    fb_resp = await client.get("/download/android", follow_redirects=False)
+    assert fb_resp.status_code == 302
+    assert fb_resp.headers["location"] == "https://storage.googleapis.com/travel-quest-dev-media/latest.apk"
+
+    # 3. Dev-Modus ohne EAS & ohne Fallback -> saubere 503-HTML-Meldung
+    app_download.clear_download_cache()
+    empty_dev_settings = Settings(APP_DOWNLOAD_MODE="dev", EXPO_TOKEN="", ANDROID_APK_FALLBACK_URL="")
+    monkeypatch.setattr("app.main.get_settings", lambda: empty_dev_settings)
+
+    unavail_resp = await client.get("/download/android", follow_redirects=False)
+    assert unavail_resp.status_code == 503
+    assert "Android-APK aktuell nicht verfügbar" in unavail_resp.text
+
+    # 4. Store-Modus -> Play Store & App Store Links
+    app_download.clear_download_cache()
+    store_settings = Settings(
+        APP_DOWNLOAD_MODE="store",
+        ANDROID_STORE_URL="https://play.google.com/store/apps/details?id=com.travelquest.rpg",
+        IOS_STORE_URL="https://apps.apple.com/app/id1234567890",
+    )
+    monkeypatch.setattr("app.main.get_settings", lambda: store_settings)
+
+    play_resp = await client.get("/download/android", follow_redirects=False)
+    assert play_resp.status_code == 302
+    assert play_resp.headers["location"] == "https://play.google.com/store/apps/details?id=com.travelquest.rpg"
+
+    ios_resp = await client.get("/download/ios", follow_redirects=False)
+    assert ios_resp.status_code == 302
+    assert ios_resp.headers["location"] == "https://apps.apple.com/app/id1234567890"
+
+    store_join = await client.get("/join/AB12CD")
+    assert store_join.status_code == 200
+    assert "Google Play Store" in store_join.text
+    assert "Apple App Store" in store_join.text
+    assert "Android-App herunterladen (APK)" not in store_join.text
+
+    app_download.clear_download_cache()
+
+
+
 
 
 

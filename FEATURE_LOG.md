@@ -57,7 +57,8 @@ Dieses Dokument beschreibt den aktuellen Funktionsumfang und alle technischen As
   - `COMPLETED`: Reise abgeschlossen (`POST /api/v1/campaigns/{id}/complete`); schreibgeschützter Abschlusszustand für Quests und Loot-Käufe.
 - **Einladungen & Deep-Linking:**
   - Eindeutiger 6-stelliger Invite-Code pro Kampagne.
-  - Web-Landingpage `GET /join/{invite_code}` im Backend mit Reise-Titel, Ort, Einladungscode, Kopier-Button und automatischer Weiterleitung an `travelquest://join/{code}`.
+  - Web-Landingpage `GET /join/{invite_code}` im Backend mit Reise-Titel, Ort, Einladungscode, Kopier-Button, automatischer Weiterleitung an `travelquest://join/{code}` sowie Download-Fallback für Nutzer ohne installierte App.
+  - Dynamische App-Download-Endpunkte `GET /download/android`, `GET /download/ios` und `GET /download/info` (`backend/app/services/app_download.py`), umschaltbar per `APP_DOWNLOAD_MODE` (`dev` vs. `store`): Im Dev/Test-Modus wird über die Expo EAS GraphQL API (`EXPO_TOKEN`, Profil `development`, Channel `ai-draft`, inkl. TTL-Cache und `ANDROID_APK_FALLBACK_URL`) automatisch die zuletzt gebaute Android-APK verlinkt; im Store-Modus wird auf `ANDROID_STORE_URL` (Google Play) und `IOS_STORE_URL` (Apple App Store) weitergeleitet.
   - URL-Schema `travelquest` in `frontend/app.json` und globaler `Linking`-Listener in `frontend/App.tsx`, der eingehende Einladungslinks erkennt und im `CampaignHubScreen` vorbefüllt.
 - **Admin-Gatekeeping & Mitgliederverwaltung:**
   - Beitritt per Code (`POST /api/v1/campaigns/join`) startet im Status `PENDING` (inkl. 1:1 FCM-Push an den Admin).
@@ -166,7 +167,7 @@ Dieses Dokument beschreibt den aktuellen Funktionsumfang und alle technischen As
 ## 10. Deployment, CI/CD, Migrationen & Tests
 
 - **CI/CD Workflows (`.github/workflows/` & `frontend/.eas/workflows/`):**
-  - `deploy-backend.yml`: Automatisches Bauen und Deployen des FastAPI-Backends auf Google Cloud Run.
+  - `deploy-backend.yml`: Automatisches Bauen und Deployen des FastAPI-Backends auf Google Cloud Run (inkl. automatischer Übergabe von `EXPO_TOKEN` und Dev-Download-Config für Cloud Run DEV).
   - `deploy-frontend-ota.yml`: Automatisches Veröffentlichen von Expo EAS OTA-Updates für reine JS/UI-Änderungen (`ai-draft`, `develop`, `main`).
   - `frontend/.eas/workflows/` (`ai-draft.yml`, `develop.yml`, `production.yml`): Automatische native Android-EAS-Builds per Fingerprint-Prüfung (`fingerprint` → `get-build` → `build` bzw. Fallback `update`), ausgelöst bei nativen/Build-relevanten Änderungen (`app.json`, `eas.json`, `package.json`, Assets, `android/`/`ios/`). Das `development`-Profil erzeugt dabei ein eigenständiges internes Android-APK für den Channel `ai-draft`.
 - **Datenbank-Lifecycle (`backend/app/main.py`, `backend/app/services/seed.py`):**

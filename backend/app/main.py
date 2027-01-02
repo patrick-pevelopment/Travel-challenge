@@ -4,7 +4,7 @@ from pathlib import Path
 
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import inspect, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,6 +13,7 @@ from app.api.routes import auth, campaigns, chapters, feed, loot, media, quests,
 from app.core.config import get_settings
 from app.core.database import AsyncSessionLocal, Base, engine, get_db
 from app.models.models import Campaign
+from app.services.app_download import resolve_android_download, resolve_ios_download
 from app.services.seed import seed_initial_data
 
 settings = get_settings()
@@ -230,11 +231,117 @@ async def health():
     }
 
 
+def _render_download_unavailable_html(title: str, message: str) -> HTMLResponse:
+    html = f"""<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{escape(title)} – Travel Quest RPG</title>
+  <style>
+    body {{
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #F6F3EC;
+      color: #18222F;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      padding: 20px;
+    }}
+    .card {{
+      width: 100%;
+      max-width: 420px;
+      background: #FFFFFF;
+      border: 1px solid #E2DACB;
+      border-radius: 22px;
+      padding: 28px 24px;
+      box-shadow: 0 12px 32px rgba(24, 34, 47, 0.08);
+      text-align: center;
+    }}
+    h1 {{ margin: 0 0 10px; font-size: 22px; }}
+    p {{ margin: 0; font-size: 14px; color: #5B6777; line-height: 1.5; }}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>{escape(title)}</h1>
+    <p>{escape(message)}</p>
+  </div>
+</body>
+</html>"""
+    return HTMLResponse(content=html, status_code=503)
+
+
+@app.get("/download/info")
+async def app_download_info():
+    current_settings = get_settings()
+    android_target = await resolve_android_download(current_settings)
+    ios_target = resolve_ios_download(current_settings)
+    return {
+        "mode": "store" if current_settings.APP_DOWNLOAD_MODE.strip().lower() == "store" else "dev",
+        "android": {
+            "available": bool(android_target.url),
+            "source": android_target.source,
+            "build_id": android_target.build_id,
+            "app_version": android_target.app_version,
+            "build_profile": android_target.build_profile,
+            "channel": android_target.channel,
+            "completed_at": android_target.completed_at,
+            "download_path": "/download/android",
+        },
+        "ios": {
+            "available": bool(ios_target.url),
+            "source": ios_target.source,
+            "download_path": "/download/ios",
+        },
+    }
+
+
+@app.get("/download/android")
+async def download_android_app():
+    current_settings = get_settings()
+    target = await resolve_android_download(current_settings)
+    if target.url:
+        return RedirectResponse(
+            url=target.url,
+            status_code=302,
+            headers={"Cache-Control": "no-store"},
+        )
+    if target.mode == "store":
+        return _render_download_unavailable_html(
+            "Google Play Store Link noch nicht hinterlegt",
+            "Die Android-App ist aktuell noch nicht im Google Play Store verlinkt. Bitte versuche es später erneut.",
+        )
+    return _render_download_unavailable_html(
+        "Android-APK aktuell nicht verfügbar",
+        "Es konnte gerade kein fertiger Android-Dev-Build abgerufen werden. Bitte versuche es gleich noch einmal oder frage den Reise-Admin nach der APK.",
+    )
+
+
+@app.get("/download/ios")
+async def download_ios_app():
+    current_settings = get_settings()
+    target = resolve_ios_download(current_settings)
+    if target.url:
+        return RedirectResponse(
+            url=target.url,
+            status_code=302,
+            headers={"Cache-Control": "no-store"},
+        )
+    return _render_download_unavailable_html(
+        "iOS-Version noch nicht verfügbar",
+        "Die iOS-Version von Travel Quest RPG ist aktuell noch nicht im App Store verfügbar.",
+    )
+
+
 @app.get("/join/{invite_code}", response_class=HTMLResponse)
 async def join_deeplink_landing(
     invite_code: str,
     db: AsyncSession = Depends(get_db),
 ):
+    current_settings = get_settings()
     clean_code = "".join(ch for ch in invite_code.upper() if ch.isalnum())[:6]
     result = await db.execute(select(Campaign).where(Campaign.invite_code == clean_code))
     campaign = result.scalar_one_or_none()
@@ -251,6 +358,62 @@ async def join_deeplink_landing(
         else "Nutze den Einladungscode in der Travel Quest RPG App."
     )
     deep_link = f"travelquest://join/{escape(clean_code)}"
+
+    android_target = await resolve_android_download(current_settings)
+    ios_target = resolve_ios_download(current_settings)
+    is_store_mode = current_settings.APP_DOWNLOAD_MODE.strip().lower() == "store"
+
+    download_buttons: list[str] = []
+    download_meta = ""
+    if is_store_mode:
+        if android_target.url:
+            download_buttons.append(
+                '<a class="btn btn-download" id="androidDownloadBtn" href="/download/android">'
+                '🤖 Im Google Play Store laden</a>'
+            )
+        if ios_target.url:
+            download_buttons.append(
+                '<a class="btn btn-download" id="iosDownloadBtn" href="/download/ios">'
+                '🍎 Im Apple App Store laden</a>'
+            )
+        download_note = (
+            "Lade die App herunter und gib anschließend den Einladungscode oben ein."
+            if download_buttons
+            else "Store-Links werden in Kürze freigeschaltet."
+        )
+    else:
+        if android_target.url:
+            meta_parts: list[str] = []
+            if android_target.channel:
+                meta_parts.append(android_target.channel)
+            if android_target.app_version:
+                meta_parts.append(f"v{android_target.app_version}")
+            meta_suffix = f" ({' · '.join(meta_parts)})" if meta_parts else ""
+            download_buttons.append(
+                '<a class="btn btn-download" id="androidDownloadBtn" href="/download/android">'
+                '⬇️ Android-App herunterladen (APK)</a>'
+            )
+            download_meta = (
+                f'<div class="download-meta">Dev/Test-Build{escape(meta_suffix)} · Direkt-Download</div>'
+            )
+        if ios_target.url:
+            download_buttons.append(
+                '<a class="btn btn-secondary" id="iosDownloadBtn" href="/download/ios">'
+                '🍎 iOS-Testversion öffnen</a>'
+            )
+        if android_target.url:
+            download_note = (
+                "Nach der APK-Installation einfach die App öffnen und den Code oben unter „Code eingeben“ einfügen."
+                + ("" if ios_target.url else " (iOS folgt im App Store.)")
+            )
+        else:
+            download_note = "Die aktuelle Test-APK ist gerade nicht erreichbar. Bitte versuche es später erneut."
+
+    download_section_html = f"""
+    <div class="divider"><span>App noch nicht installiert?</span></div>
+    {"".join(download_buttons)}
+    {download_meta}
+    <p class="hint">{escape(download_note)}</p>"""
 
     html = f"""<!doctype html>
 <html lang="de">
@@ -349,10 +512,43 @@ async def join_deeplink_landing(
       background: #EFE9DC;
       color: #18222F;
     }}
+    .btn-download {{
+      background: #1F6F5B;
+      color: #FFFFFF;
+    }}
+    .btn-highlight {{
+      box-shadow: 0 0 0 3px rgba(31, 111, 91, 0.25);
+    }}
+    .divider {{
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin: 18px 0 14px;
+      color: #5B6777;
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }}
+    .divider::before,
+    .divider::after {{
+      content: "";
+      flex: 1;
+      height: 1px;
+      background: #E2DACB;
+    }}
+    .download-meta {{
+      font-size: 12px;
+      font-weight: 700;
+      color: #1F6F5B;
+      margin-top: -2px;
+      margin-bottom: 6px;
+    }}
     .hint {{
-      margin-top: 12px;
+      margin-top: 10px;
       font-size: 12px;
       color: #5B6777;
+      line-height: 1.45;
     }}
   </style>
 </head>
@@ -369,6 +565,7 @@ async def join_deeplink_landing(
     <a class="btn" href="{deep_link}">In Travel Quest App öffnen</a>
     <button class="btn btn-secondary" type="button" onclick="copyCode()">Code kopieren</button>
     <p class="hint" id="copyHint">Falls sich die App nicht automatisch öffnet, kopiere den Code und gib ihn in der App unter „Code eingeben“ ein.</p>
+    {download_section_html}
   </div>
   <script>
     function copyCode() {{
@@ -379,6 +576,16 @@ async def join_deeplink_landing(
         }});
       }}
     }}
+    (function highlightPlatformButton() {{
+      const ua = navigator.userAgent || '';
+      const androidBtn = document.getElementById('androidDownloadBtn');
+      const iosBtn = document.getElementById('iosDownloadBtn');
+      if (/Android/i.test(ua) && androidBtn) {{
+        androidBtn.classList.add('btn-highlight');
+      }} else if (/iPhone|iPad|iPod/i.test(ua) && iosBtn) {{
+        iosBtn.classList.add('btn-highlight');
+      }}
+    }})();
     setTimeout(function() {{
       window.location.href = "{deep_link}";
     }}, 350);

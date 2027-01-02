@@ -117,7 +117,13 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Deploy to Cloud Run (DEV)
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: |
+          EXTRA_ENV_ARGS=()
+          if [ -n "${EXPO_TOKEN:-}" ]; then
+            EXTRA_ENV_ARGS+=(--update-env-vars="EXPO_TOKEN=${EXPO_TOKEN},APP_DOWNLOAD_MODE=dev,EXPO_ANDROID_BUILD_PROFILE=development,EXPO_ANDROID_BUILD_CHANNEL=ai-draft")
+          fi
           gcloud run deploy ${{ env.CLOUD_RUN_SERVICE }} \
             --project=${{ env.GCP_PROJECT_ID }} \
             --image=${{ env.GCP_REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT_ID }}/${{ env.ARTIFACT_REPO }}/${{ env.CLOUD_RUN_SERVICE }}:${{ github.sha }} \
@@ -129,7 +135,8 @@ jobs:
             --min-instances=0 \
             --max-instances=5 \
             --timeout=120 \
-            --add-cloudsql-instances=${{ env.CLOUD_SQL_INSTANCE }}
+            --add-cloudsql-instances=${{ env.CLOUD_SQL_INSTANCE }} \
+            "${EXTRA_ENV_ARGS[@]}"
 
       - name: Verify Live Health Endpoint
         run: |

@@ -8,6 +8,12 @@ Das Format orientiert sich an [Keep a Changelog](https://keepachangelog.com/de/1
 ## [Unreleased]
 
 ### Added
+- **Dynamischer APK- & Store-Download-Fallback auf der Deep-Link-Landingpage (`app_download.py`, `main.py`, `config.py`, `deploy-backend.yml`):**
+  - Neue Backend-Endpunkte `GET /download/android`, `GET /download/ios` und `GET /download/info` sowie neuer Service `backend/app/services/app_download.py`.
+  - Über `APP_DOWNLOAD_MODE` (`dev` | `store`) umschaltbar: Im aktuellen Dev/Test-Modus (`dev`) fragt das Backend per Expo EAS GraphQL API (`EXPO_TOKEN`, Profil `development`, Channel `ai-draft`, mit 10-Minuten-In-Memory-Cache und `ANDROID_APK_FALLBACK_URL`) automatisch die zuletzt gebaute Android-APK ab und leitet `/download/android` per `302` (`Cache-Control: no-store`) direkt darauf weiter. Für den späteren Store-Release genügt das Umschalten auf `APP_DOWNLOAD_MODE=store` mit `ANDROID_STORE_URL` und `IOS_STORE_URL`.
+  - Die Einladungs-Landingpage `GET /join/{invite_code}` zeigt nun unterhalb von „In Travel Quest App öffnen“ den Bereich **„App noch nicht installiert?“** mit direktem APK-Download-Button (inkl. Channel-/Versions-Hinweis im Dev-Modus) bzw. Google-Play-/App-Store-Buttons im Store-Modus.
+  - `deploy-backend.yml` übergibt das bestehende GitHub-Secret `EXPO_TOKEN` im DEV-Deploy automatisch per `--update-env-vars` an Cloud Run.
+  - Neuer Backend-Integrationstest `test_join_deeplink_and_app_download_dev_and_store_modes` in `backend/tests/test_travel_quest.py`.
 - **Quest- & Loot-Paket-Vorschau, Einzel-Import & Import-Zusammenfassung (`AdminScreen.tsx`, `quests.py`, `loot.py`, `campaigns.py`, `schemas.py`):**
   - `ImportPackagesResponse` (`POST /api/v1/campaigns/{id}/packages/import`, neu `POST /api/v1/campaigns/{id}/quests/import`) und `ImportLootResponse` (`POST /api/v1/campaigns/{id}/loot/packages/import`, `POST /api/v1/campaigns/{id}/loot/pool/import`) liefern nun zusätzlich `imported_items` mit den konkret neu hinzugefügten Quests bzw. Loots zurück; `GET /api/v1/campaigns/{id}/packages` liefert nun auch die enthaltenen `templates` inkl. `already_imported`-Status.
   - Beim Importieren eines Quest- oder Loot-Pakets (und beim Katalog-Import) im `AdminScreen` zeigt ein scrollbares Ergebnis-Modal nun alle neu importierten Quests bzw. Loots (Icon, Titel, XP, Metadaten und Beschreibung) statt nur der Anzahl.
