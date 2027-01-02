@@ -599,6 +599,7 @@ class ImportLootPackagesRequest(BaseModel):
 class ImportLootResponse(BaseModel):
     imported_count: int
     skipped_duplicates: int
+    imported_items: list[LootPoolItemOut] = Field(default_factory=list)
 
 
 class InventoryItemOut(BaseModel):

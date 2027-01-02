@@ -68,7 +68,7 @@ Dieses Dokument beschreibt den aktuellen Funktionsumfang und alle technischen As
   - Beitrittsanfragen verwalten und Mitgliederliste einsehen.
   - Quest-Pakete duplikatfrei nachladen (optional direkt in ein Ziel-Kapitel) und eigene Quests inkl. Kapitel-Zuordnung verwalten.
   - Story-Kapitel anlegen, kommende Kapitel per Drag & Drop (`DraggableChapterList.tsx`) oder ↑/↓ umsortieren, löschen (Quests werden automatisch reise-weit), abschließen und Kapitel-Recaps einsehen.
-  - Loot-Pakete und einzelne Katalog-Loots importieren sowie eigene Loots mit XP-Kosten, Scope und Ortsbezug anlegen/löschen.
+  - Loot-Pakete (aufklappbar mit Vorschau aller enthaltenen Loots inkl. Einzel-Import pro Loot sowie Import-Ergebnis-Modal mit Liste der neu hinzugefügten Loots) und einzelne Katalog-Loots importieren sowie eigene Loots mit XP-Kosten, Scope und Ortsbezug anlegen/löschen.
 
 ---
 
@@ -134,7 +134,7 @@ Dieses Dokument beschreibt den aktuellen Funktionsumfang und alle technischen As
   - API-Endpunkte: `GET /api/v1/rpg/loot-catalog` (filterbar nach `scope`, `location_ref`, `package_id`, `category`, `search`) und `GET /api/v1/rpg/loot-packages`.
 - **Kampagnen-Loot-Pool:**
   - Verwaltung über `GET/POST/DELETE /api/v1/campaigns/{id}/loot/pool`.
-  - Duplikatfreier Import von Loot-Paketen (`GET/POST /api/v1/campaigns/{id}/loot/packages[/import]`) und Einzel-Templates (`POST /api/v1/campaigns/{id}/loot/pool/import`).
+  - Duplikatfreier Import von Loot-Paketen (`GET/POST /api/v1/campaigns/{id}/loot/packages[/import]`) und Einzel-Templates (`POST /api/v1/campaigns/{id}/loot/pool/import`) mit Rückgabe der konkret importierten `imported_items` (`ImportLootResponse`) zur Anzeige im Import-Ergebnis-Modal. Im `AdminScreen` lassen sich Loot-Pakete aufklappen, um enthaltene Loots samt XP-Kosten und Beschreibung anzuzeigen und einzeln nachzuladen.
   - Unterstützung eigener Admin-Loots mit Titel, Beschreibung, Icon, XP-Kosten, Scope und Ortsbezug.
 - **Zufälliger Level-Up-Loot:** Beim Erreichen eines neuen Levels wird automatisch ein zufälliger Loot (mit Zurücklegen) aus dem Kampagnen-Pool ins Inventar gelegt (`source_type = "level_up"`).
 - **Wiederholbarer XP-Shop (`GET /api/v1/campaigns/{id}/loot/overview`, `POST /api/v1/campaigns/{id}/loot/purchase`, `LootScreen.tsx`):**

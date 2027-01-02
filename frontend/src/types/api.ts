@@ -294,6 +294,12 @@ export interface LootPoolItemOut {
   location_ref?: string | null;
 }
 
+export interface ImportLootResponse {
+  imported_count: number;
+  skipped_duplicates: number;
+  imported_items: LootPoolItemOut[];
+}
+
 export interface InventoryItemOut {
   id: string;
   campaign_id: string;

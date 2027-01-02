@@ -93,11 +93,16 @@ async def import_campaign_loot_packages(
     _admin: CampaignMember = Depends(require_campaign_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    imported, skipped = await import_loot_packages_into_campaign(
+    imported_items, skipped = await import_loot_packages_into_campaign(
         db, campaign_id, payload.package_ids
     )
+    serialized_items = [LootPoolItemOut.model_validate(item) for item in imported_items]
     await db.commit()
-    return ImportLootResponse(imported_count=imported, skipped_duplicates=skipped)
+    return ImportLootResponse(
+        imported_count=len(serialized_items),
+        skipped_duplicates=skipped,
+        imported_items=serialized_items,
+    )
 
 
 @router.get("/pool", response_model=list[LootPoolItemOut])
@@ -166,11 +171,16 @@ async def import_loot_pool_templates(
     _admin: CampaignMember = Depends(require_campaign_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    imported, skipped = await import_loot_templates_into_campaign(
+    imported_items, skipped = await import_loot_templates_into_campaign(
         db, campaign_id, payload.template_ids
     )
+    serialized_items = [LootPoolItemOut.model_validate(item) for item in imported_items]
     await db.commit()
-    return ImportLootResponse(imported_count=imported, skipped_duplicates=skipped)
+    return ImportLootResponse(
+        imported_count=len(serialized_items),
+        skipped_duplicates=skipped,
+        imported_items=serialized_items,
+    )
 
 
 @router.delete("/pool/{loot_id}", status_code=status.HTTP_204_NO_CONTENT)

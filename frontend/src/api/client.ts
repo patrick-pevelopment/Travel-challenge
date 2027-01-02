@@ -8,6 +8,7 @@ import type {
   ChapterOut,
   ChapterRecapOut,
   FeedEventOut,
+  ImportLootResponse,
   InventoryItemOut,
   LootOverviewOut,
   LootPackageOut,
@@ -505,8 +506,8 @@ export async function fetchCampaignLootPackages(campaignId: string): Promise<Loo
 export async function importCampaignLootPackages(
   campaignId: string,
   packageIds: string[]
-): Promise<{ imported_count: number; skipped_duplicates: number }> {
-  const { data } = await api.post<{ imported_count: number; skipped_duplicates: number }>(
+): Promise<ImportLootResponse> {
+  const { data } = await api.post<ImportLootResponse>(
     `/campaigns/${campaignId}/loot/packages/import`,
     { package_ids: packageIds }
   );
@@ -541,8 +542,8 @@ export async function addLootPoolItem(
 export async function importLootPoolTemplates(
   campaignId: string,
   templateIds: string[]
-): Promise<{ imported_count: number; skipped_duplicates: number }> {
-  const { data } = await api.post<{ imported_count: number; skipped_duplicates: number }>(
+): Promise<ImportLootResponse> {
+  const { data } = await api.post<ImportLootResponse>(
     `/campaigns/${campaignId}/loot/pool/import`,
     { template_ids: templateIds }
   );

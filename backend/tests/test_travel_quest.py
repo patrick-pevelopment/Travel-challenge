@@ -522,7 +522,10 @@ async def test_loot_catalog_personal_profile_loot_and_repeatable_xp_purchase(cli
         json={"template_ids": ["loot_snack_free", "loot_window_seat"]},
     )
     assert imp.status_code == 200
-    assert imp.json() == {"imported_count": 1, "skipped_duplicates": 1}
+    imp_body = imp.json()
+    assert imp_body["imported_count"] == 1
+    assert imp_body["skipped_duplicates"] == 1
+    assert [i["template_key"] for i in imp_body["imported_items"]] == ["loot_window_seat"]
 
     # 5. Start campaign and earn 550 XP via a quest
     await client.post(f"/api/v1/campaigns/{cid}/start", headers=admin["headers"])
@@ -686,7 +689,10 @@ async def test_loot_catalog_50_generic_20_japan_and_location_scopes(client):
         json={"package_ids": ["tokyo", "kyoto"]},
     )
     assert imp.status_code == 200, imp.text
-    assert imp.json() == {"imported_count": 3, "skipped_duplicates": 3}
+    imp_body = imp.json()
+    assert imp_body["imported_count"] == 3
+    assert imp_body["skipped_duplicates"] == 3
+    assert len(imp_body["imported_items"]) == 3
 
     # Campaign loot packages reflect already_imported_count
     camp_pkgs = (
@@ -1553,6 +1559,77 @@ async def test_profile_wizard_onboarding_and_three_personal_loots(client):
         json={"source": "personal_profile", "template_key": pick4[3]},
     )
     assert bad_purchase.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_loot_package_import_returns_imported_items_and_single_import(client):
+    admin = await _dev_login(client, "loot_pkg_admin@example.com", "Loot Admin")
+
+    camp_resp = await client.post(
+        "/api/v1/campaigns",
+        headers=admin["headers"],
+        json={
+            "title": "Kyoto Loot Test",
+            "import_package_ids": [],
+            "seed_default_loot": False,
+        },
+    )
+    assert camp_resp.status_code == 201, camp_resp.text
+    cid = camp_resp.json()["id"]
+
+    # 1. Fetch campaign loot packages and verify Kyoto templates are listed
+    pkgs_resp = await client.get(
+        f"/api/v1/campaigns/{cid}/loot/packages",
+        headers=admin["headers"],
+    )
+    assert pkgs_resp.status_code == 200, pkgs_resp.text
+    pkgs = pkgs_resp.json()
+    kyoto_pkg = next(p for p in pkgs if p["id"] == "kyoto")
+    assert kyoto_pkg["loot_count"] == 3
+    assert kyoto_pkg["already_imported_count"] == 0
+    assert len(kyoto_pkg["templates"]) == 3
+
+    first_tpl = kyoto_pkg["templates"][0]
+
+    # 2. Import a single loot template from the package
+    single_resp = await client.post(
+        f"/api/v1/campaigns/{cid}/loot/pool/import",
+        headers=admin["headers"],
+        json={"template_ids": [first_tpl["id"]]},
+    )
+    assert single_resp.status_code == 200, single_resp.text
+    single_data = single_resp.json()
+    assert single_data["imported_count"] == 1
+    assert single_data["skipped_duplicates"] == 0
+    assert len(single_data["imported_items"]) == 1
+    assert single_data["imported_items"][0]["template_key"] == first_tpl["id"]
+    assert single_data["imported_items"][0]["title"] == first_tpl["title"]
+
+    # 3. Import the whole Kyoto package -> 2 new loots returned, 1 duplicate skipped
+    pkg_imp_resp = await client.post(
+        f"/api/v1/campaigns/{cid}/loot/packages/import",
+        headers=admin["headers"],
+        json={"package_ids": ["kyoto"]},
+    )
+    assert pkg_imp_resp.status_code == 200, pkg_imp_resp.text
+    pkg_imp_data = pkg_imp_resp.json()
+    assert pkg_imp_data["imported_count"] == 2
+    assert pkg_imp_data["skipped_duplicates"] == 1
+    assert len(pkg_imp_data["imported_items"]) == 2
+    returned_keys = {item["template_key"] for item in pkg_imp_data["imported_items"]}
+    expected_remaining = {t["id"] for t in kyoto_pkg["templates"][1:]}
+    assert returned_keys == expected_remaining
+
+    # 4. Package now reports 3/3 imported
+    pkgs_after = (
+        await client.get(
+            f"/api/v1/campaigns/{cid}/loot/packages",
+            headers=admin["headers"],
+        )
+    ).json()
+    kyoto_after = next(p for p in pkgs_after if p["id"] == "kyoto")
+    assert kyoto_after["already_imported_count"] == 3
+
 
 
 

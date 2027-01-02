@@ -156,10 +156,10 @@ async def import_loot_templates_into_campaign(
     db: AsyncSession,
     campaign_id: UUID,
     template_ids: list[str],
-) -> tuple[int, int]:
+) -> tuple[list[LootPoolItem], int]:
     """Duplicate-free import of LootTemplates into a campaign's LootPool."""
     if not template_ids:
-        return 0, 0
+        return [], 0
 
     existing_keys_res = await db.execute(
         select(LootPoolItem.template_key).where(
@@ -170,42 +170,46 @@ async def import_loot_templates_into_campaign(
     existing_keys = {row[0] for row in existing_keys_res.all()}
 
     templates_res = await db.execute(
-        select(LootTemplate).where(LootTemplate.id.in_(template_ids))
+        select(LootTemplate)
+        .where(LootTemplate.id.in_(template_ids))
+        .order_by(LootTemplate.xp_cost.asc(), LootTemplate.title.asc())
     )
     templates = templates_res.scalars().all()
 
-    imported = 0
+    imported_items: list[LootPoolItem] = []
     skipped = 0
     for tpl in templates:
         if tpl.id in existing_keys:
             skipped += 1
             continue
-        db.add(
-            LootPoolItem(
-                campaign_id=campaign_id,
-                template_key=tpl.id,
-                title=tpl.title,
-                description=tpl.description,
-                icon=tpl.icon,
-                xp_cost=tpl.xp_cost,
-                scope=tpl.scope,
-                location_ref=tpl.location_ref,
-            )
+        item = LootPoolItem(
+            campaign_id=campaign_id,
+            template_key=tpl.id,
+            title=tpl.title,
+            description=tpl.description,
+            icon=tpl.icon,
+            xp_cost=tpl.xp_cost,
+            scope=tpl.scope,
+            location_ref=tpl.location_ref,
         )
+        db.add(item)
         existing_keys.add(tpl.id)
-        imported += 1
+        imported_items.append(item)
 
-    return imported, skipped
+    if imported_items:
+        await db.flush()
+
+    return imported_items, skipped
 
 
 async def import_loot_packages_into_campaign(
     db: AsyncSession,
     campaign_id: UUID,
     package_ids: list[str],
-) -> tuple[int, int]:
+) -> tuple[list[LootPoolItem], int]:
     """Duplicate-free import of LootTemplates from LootPackages into a campaign's LootPool."""
     if not package_ids:
-        return 0, 0
+        return [], 0
 
     existing_keys_res = await db.execute(
         select(LootPoolItem.template_key).where(
@@ -222,29 +226,32 @@ async def import_loot_packages_into_campaign(
     )
     packages = packages_res.scalars().all()
 
-    imported = 0
+    imported_items: list[LootPoolItem] = []
     skipped = 0
     for pkg in packages:
-        for tpl in pkg.templates:
+        sorted_tpls = sorted(pkg.templates, key=lambda t: (t.xp_cost, t.title.lower()))
+        for tpl in sorted_tpls:
             if tpl.id in existing_keys:
                 skipped += 1
                 continue
-            db.add(
-                LootPoolItem(
-                    campaign_id=campaign_id,
-                    template_key=tpl.id,
-                    title=tpl.title,
-                    description=tpl.description,
-                    icon=tpl.icon,
-                    xp_cost=tpl.xp_cost,
-                    scope=tpl.scope,
-                    location_ref=tpl.location_ref,
-                )
+            item = LootPoolItem(
+                campaign_id=campaign_id,
+                template_key=tpl.id,
+                title=tpl.title,
+                description=tpl.description,
+                icon=tpl.icon,
+                xp_cost=tpl.xp_cost,
+                scope=tpl.scope,
+                location_ref=tpl.location_ref,
             )
+            db.add(item)
             existing_keys.add(tpl.id)
-            imported += 1
+            imported_items.append(item)
 
-    return imported, skipped
+    if imported_items:
+        await db.flush()
+
+    return imported_items, skipped
 
 
 async def import_templates_into_campaign(
@@ -301,101 +308,6 @@ async def import_templates_into_campaign(
             db.add(QuestAssignedType(quest_id=quest.id, quest_type_id=t.quest_type_id))
         existing_keys.add(tpl.id)
         imported += 1
-
-    return imported, skipped
-
-
-async def import_loot_templates_into_campaign(
-    db: AsyncSession,
-    campaign_id: UUID,
-    template_ids: list[str],
-) -> tuple[int, int]:
-    """Duplicate-free import of LootTemplates into a campaign's LootPool."""
-    if not template_ids:
-        return 0, 0
-
-    existing_keys_res = await db.execute(
-        select(LootPoolItem.template_key).where(
-            LootPoolItem.campaign_id == campaign_id,
-            LootPoolItem.template_key.is_not(None),
-        )
-    )
-    existing_keys = {row[0] for row in existing_keys_res.all()}
-
-    templates_res = await db.execute(
-        select(LootTemplate).where(LootTemplate.id.in_(template_ids))
-    )
-    templates = templates_res.scalars().all()
-
-    imported = 0
-    skipped = 0
-    for tpl in templates:
-        if tpl.id in existing_keys:
-            skipped += 1
-            continue
-        db.add(
-            LootPoolItem(
-                campaign_id=campaign_id,
-                template_key=tpl.id,
-                title=tpl.title,
-                description=tpl.description,
-                icon=tpl.icon,
-                xp_cost=tpl.xp_cost,
-                scope=tpl.scope,
-                location_ref=tpl.location_ref,
-            )
-        )
-        existing_keys.add(tpl.id)
-        imported += 1
-
-    return imported, skipped
-
-
-async def import_loot_packages_into_campaign(
-    db: AsyncSession,
-    campaign_id: UUID,
-    package_ids: list[str],
-) -> tuple[int, int]:
-    """Duplicate-free import of LootTemplates from LootPackages into a campaign's LootPool."""
-    if not package_ids:
-        return 0, 0
-
-    existing_keys_res = await db.execute(
-        select(LootPoolItem.template_key).where(
-            LootPoolItem.campaign_id == campaign_id,
-            LootPoolItem.template_key.is_not(None),
-        )
-    )
-    existing_keys = {row[0] for row in existing_keys_res.all()}
-
-    packages_res = await db.execute(
-        select(LootPackage)
-        .options(selectinload(LootPackage.templates))
-        .where(LootPackage.id.in_(package_ids))
-    )
-    packages = packages_res.scalars().all()
-
-    imported = 0
-    skipped = 0
-    for pkg in packages:
-        for tpl in pkg.templates:
-            if tpl.id in existing_keys:
-                skipped += 1
-                continue
-            db.add(
-                LootPoolItem(
-                    campaign_id=campaign_id,
-                    template_key=tpl.id,
-                    title=tpl.title,
-                    description=tpl.description,
-                    icon=tpl.icon,
-                    xp_cost=tpl.xp_cost,
-                    scope=tpl.scope,
-                    location_ref=tpl.location_ref,
-                )
-            )
-            existing_keys.add(tpl.id)
-            imported += 1
 
     return imported, skipped
 

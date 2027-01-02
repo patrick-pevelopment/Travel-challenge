@@ -37,7 +37,14 @@ import {
 import { ChapterRecapModal } from "../components/ChapterRecapModal";
 import { DraggableChapterList } from "../components/DraggableChapterList";
 import { theme } from "../theme";
-import type { ChapterOut, ChapterRecapOut, LootScope, StepGoalMode } from "../types/api";
+import type {
+  ChapterOut,
+  ChapterRecapOut,
+  LootPoolItemOut,
+  LootScope,
+  LootTemplateOut,
+  StepGoalMode,
+} from "../types/api";
 
 const LOOT_SCOPE_LABELS: Record<LootScope, string> = {
   general: "🌍 Allgemein",
@@ -91,6 +98,15 @@ export const AdminScreen: React.FC<Props> = ({ campaignId }) => {
   const [lootCatalogSearch, setLootCatalogSearch] = useState("");
   const [selectedCatalogIds, setSelectedCatalogIds] = useState<string[]>([]);
   const [importingLoot, setImportingLoot] = useState(false);
+  const [expandedLootPackageIds, setExpandedLootPackageIds] = useState<string[]>([]);
+  const [importingLootPackageId, setImportingLootPackageId] = useState<string | null>(null);
+  const [importingSingleLootId, setImportingSingleLootId] = useState<string | null>(null);
+  const [lootImportResult, setLootImportResult] = useState<{
+    title: string;
+    importedCount: number;
+    skippedDuplicates: number;
+    items: LootPoolItemOut[];
+  } | null>(null);
   const [startingTrip, setStartingTrip] = useState(false);
 
   const campaignQuery = useQuery({
@@ -394,17 +410,48 @@ export const AdminScreen: React.FC<Props> = ({ campaignId }) => {
     ]);
   };
 
-  const handleImportLootPackage = async (pkgId: string, pkgName: string) => {
-    const res = await importCampaignLootPackages(campaignId, [pkgId]);
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: ["campaign-loot-packages", campaignId] }),
-      queryClient.invalidateQueries({ queryKey: ["loot-pool", campaignId] }),
-      queryClient.invalidateQueries({ queryKey: ["loot-overview", campaignId] }),
-    ]);
-    Alert.alert(
-      `Loot-Paket „${pkgName}“ importiert`,
-      `${res.imported_count} neue Loots hinzugefügt (${res.skipped_duplicates} Duplikate übersprungen).`
+  const toggleExpandLootPackage = (pkgId: string) => {
+    setExpandedLootPackageIds((prev) =>
+      prev.includes(pkgId) ? prev.filter((id) => id !== pkgId) : [...prev, pkgId]
     );
+  };
+
+  const handleImportLootPackage = async (pkgId: string, pkgName: string) => {
+    setImportingLootPackageId(pkgId);
+    try {
+      const res = await importCampaignLootPackages(campaignId, [pkgId]);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["campaign-loot-packages", campaignId] }),
+        queryClient.invalidateQueries({ queryKey: ["loot-pool", campaignId] }),
+        queryClient.invalidateQueries({ queryKey: ["loot-overview", campaignId] }),
+      ]);
+      setLootImportResult({
+        title: `Loot-Paket „${pkgName}“ importiert`,
+        importedCount: res.imported_count,
+        skippedDuplicates: res.skipped_duplicates,
+        items: res.imported_items || [],
+      });
+    } catch (err: any) {
+      Alert.alert("Fehler", err?.response?.data?.detail || "Loot-Paket konnte nicht importiert werden.");
+    } finally {
+      setImportingLootPackageId(null);
+    }
+  };
+
+  const handleImportSinglePackageLoot = async (tpl: LootTemplateOut) => {
+    setImportingSingleLootId(tpl.id);
+    try {
+      await importLootPoolTemplates(campaignId, [tpl.id]);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["campaign-loot-packages", campaignId] }),
+        queryClient.invalidateQueries({ queryKey: ["loot-pool", campaignId] }),
+        queryClient.invalidateQueries({ queryKey: ["loot-overview", campaignId] }),
+      ]);
+    } catch (err: any) {
+      Alert.alert("Fehler", err?.response?.data?.detail || "Loot konnte nicht importiert werden.");
+    } finally {
+      setImportingSingleLootId(null);
+    }
   };
 
   const filteredLootCatalog = useMemo(() => {
@@ -438,17 +485,18 @@ export const AdminScreen: React.FC<Props> = ({ campaignId }) => {
     try {
       const res = await importLootPoolTemplates(campaignId, selectedCatalogIds);
       await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["campaign-loot-packages", campaignId] }),
         queryClient.invalidateQueries({ queryKey: ["loot-pool", campaignId] }),
         queryClient.invalidateQueries({ queryKey: ["loot-overview", campaignId] }),
       ]);
       setSelectedCatalogIds([]);
       setLootCatalogOpen(false);
-      Alert.alert(
-        "Loots hinzugefügt",
-        `${res.imported_count} neue Loots zum Reise-Pool hinzugefügt${
-          res.skipped_duplicates > 0 ? ` (${res.skipped_duplicates} bereits vorhanden)` : ""
-        }.`
-      );
+      setLootImportResult({
+        title: "Loots hinzugefügt",
+        importedCount: res.imported_count,
+        skippedDuplicates: res.skipped_duplicates,
+        items: res.imported_items || [],
+      });
     } catch (err: any) {
       Alert.alert("Fehler", err?.response?.data?.detail || "Import fehlgeschlagen.");
     } finally {
@@ -1052,28 +1100,158 @@ export const AdminScreen: React.FC<Props> = ({ campaignId }) => {
       {/* Duplicate-free Loot Packages */}
       <View style={styles.card}>
         <Text style={styles.cardTitle}>Loot-Pakete nachladen</Text>
+        <Text style={styles.hint}>
+          Tippe auf ein Paket, um die enthaltenen Loots anzusehen oder einzeln zu importieren.
+        </Text>
         {(lootPackagesQuery.data || []).map((pkg) => {
           const fullyImported = pkg.already_imported_count >= pkg.loot_count;
+          const isExpanded = expandedLootPackageIds.includes(pkg.id);
+          const templates = pkg.templates || [];
+          const isImportingPkg = importingLootPackageId === pkg.id;
           return (
-            <View key={pkg.id} style={styles.pkgRow}>
-              <Text style={{ fontSize: 20 }}>{pkg.icon || "🎁"}</Text>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.bold}>{pkg.name}</Text>
-                <Text style={styles.hint}>
-                  {pkg.already_imported_count}/{pkg.loot_count} Loots importiert
-                </Text>
+            <View key={pkg.id} style={styles.lootPkgContainer}>
+              <View style={styles.lootPkgHeaderRow}>
+                <Pressable
+                  style={styles.lootPkgHeaderToggle}
+                  onPress={() => toggleExpandLootPackage(pkg.id)}
+                >
+                  <Text style={{ fontSize: 20 }}>{pkg.icon || "🎁"}</Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.bold}>{pkg.name}</Text>
+                    <Text style={styles.hint}>
+                      {pkg.already_imported_count}/{pkg.loot_count} Loots importiert ·{" "}
+                      {isExpanded ? "Ausblenden ▴" : "Loots anzeigen ▾"}
+                    </Text>
+                  </View>
+                </Pressable>
+                <Pressable
+                  style={[
+                    styles.importBtn,
+                    fullyImported && styles.importBtnDone,
+                    isImportingPkg && { opacity: 0.65 },
+                  ]}
+                  disabled={fullyImported || isImportingPkg}
+                  onPress={() => handleImportLootPackage(pkg.id, pkg.name)}
+                >
+                  <Text style={styles.btnText}>
+                    {fullyImported ? "Geladen" : isImportingPkg ? "Lädt…" : "Import"}
+                  </Text>
+                </Pressable>
               </View>
-              <Pressable
-                style={[styles.importBtn, fullyImported && styles.importBtnDone]}
-                disabled={fullyImported}
-                onPress={() => handleImportLootPackage(pkg.id, pkg.name)}
-              >
-                <Text style={styles.btnText}>{fullyImported ? "Geladen" : "Import"}</Text>
-              </Pressable>
+
+              {isExpanded && (
+                <View style={styles.lootPkgItemsBox}>
+                  {!!pkg.description && <Text style={styles.hint}>{pkg.description}</Text>}
+                  {templates.length === 0 ? (
+                    <Text style={styles.hint}>Keine Loots in diesem Paket hinterlegt.</Text>
+                  ) : (
+                    templates.map((tpl) => {
+                      const alreadyInPool = existingLootTemplateKeys.has(tpl.id);
+                      const isImportingSingle = importingSingleLootId === tpl.id;
+                      return (
+                        <View
+                          key={tpl.id}
+                          style={[
+                            styles.lootPkgItemRow,
+                            alreadyInPool && styles.lootPkgItemRowImported,
+                          ]}
+                        >
+                          <Text style={{ fontSize: 18 }}>{tpl.icon || "🎁"}</Text>
+                          <View style={{ flex: 1, gap: 2 }}>
+                            <Text style={styles.lootPkgItemTitle}>{tpl.title}</Text>
+                            <Text style={styles.lootPkgItemMeta}>
+                              {tpl.xp_cost} XP
+                              {tpl.location_ref && tpl.scope !== "general"
+                                ? ` · ${tpl.location_ref}`
+                                : ""}
+                            </Text>
+                            {!!tpl.description && (
+                              <Text style={styles.hint}>{tpl.description}</Text>
+                            )}
+                          </View>
+                          {alreadyInPool ? (
+                            <View style={styles.lootPkgItemDoneBadge}>
+                              <Text style={styles.lootPkgItemDoneText}>✓ Geladen</Text>
+                            </View>
+                          ) : (
+                            <Pressable
+                              style={[
+                                styles.lootPkgSingleImportBtn,
+                                (isImportingSingle || isImportingPkg) && { opacity: 0.6 },
+                              ]}
+                              disabled={isImportingSingle || isImportingPkg}
+                              onPress={() => handleImportSinglePackageLoot(tpl)}
+                            >
+                              <Text style={styles.lootPkgSingleImportText}>
+                                {isImportingSingle ? "…" : "＋ Import"}
+                              </Text>
+                            </Pressable>
+                          )}
+                        </View>
+                      );
+                    })
+                  )}
+                </View>
+              )}
             </View>
           );
         })}
       </View>
+
+      {/* Loot Import Result Modal */}
+      <Modal
+        visible={lootImportResult !== null}
+        animationType="fade"
+        transparent
+        onRequestClose={() => setLootImportResult(null)}
+      >
+        <View style={styles.importResultBackdrop}>
+          <View style={styles.importResultCard}>
+            <Text style={styles.cardTitle}>{lootImportResult?.title}</Text>
+            <Text style={styles.hint}>
+              {lootImportResult?.importedCount}{" "}
+              {lootImportResult?.importedCount === 1 ? "neuer Loot" : "neue Loots"} hinzugefügt
+              {lootImportResult && lootImportResult.skippedDuplicates > 0
+                ? ` (${lootImportResult.skippedDuplicates} Duplikate übersprungen)`
+                : ""}
+              .
+            </Text>
+
+            {lootImportResult && lootImportResult.items.length > 0 ? (
+              <ScrollView
+                style={styles.importResultList}
+                contentContainerStyle={{ gap: 8 }}
+              >
+                {lootImportResult.items.map((item) => (
+                  <View key={item.id} style={styles.importResultItemRow}>
+                    <Text style={{ fontSize: 20 }}>{item.icon || "🎁"}</Text>
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <View style={styles.statusHeaderRow}>
+                        <Text style={[styles.bold, { flex: 1 }]}>{item.title}</Text>
+                        <Text style={styles.catalogXp}>{item.xp_cost} XP</Text>
+                      </View>
+                      {!!item.description && (
+                        <Text style={styles.hint}>{item.description}</Text>
+                      )}
+                    </View>
+                  </View>
+                ))}
+              </ScrollView>
+            ) : (
+              <Text style={styles.hint}>
+                Alle Loots aus diesem Paket waren bereits im Belohnungspool vorhanden.
+              </Text>
+            )}
+
+            <Pressable
+              style={styles.primaryBtn}
+              onPress={() => setLootImportResult(null)}
+            >
+              <Text style={styles.btnText}>OK</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
 
       {/* Loot Catalog Import Modal */}
       <Modal
@@ -1256,6 +1434,106 @@ const styles = StyleSheet.create({
     borderRadius: theme.radius.pill,
   },
   importBtnDone: { backgroundColor: theme.colors.inkMuted },
+  lootPkgContainer: {
+    borderBottomWidth: 1,
+    borderBottomColor: theme.colors.bg,
+    paddingVertical: 4,
+    gap: 8,
+  },
+  lootPkgHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  lootPkgHeaderToggle: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  lootPkgItemsBox: {
+    backgroundColor: theme.colors.bg,
+    borderRadius: theme.radius.sm,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    padding: 10,
+    gap: 8,
+  },
+  lootPkgItemRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingVertical: 6,
+    paddingHorizontal: 8,
+    borderRadius: theme.radius.sm,
+    backgroundColor: theme.colors.surface,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+  },
+  lootPkgItemRowImported: {
+    opacity: 0.72,
+    backgroundColor: theme.colors.surfaceAlt,
+  },
+  lootPkgItemTitle: {
+    fontSize: 13.5,
+    fontWeight: "700",
+    color: theme.colors.ink,
+  },
+  lootPkgItemMeta: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: theme.colors.gold,
+  },
+  lootPkgSingleImportBtn: {
+    backgroundColor: theme.colors.accent,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: theme.radius.pill,
+  },
+  lootPkgSingleImportText: {
+    color: "#FFFFFF",
+    fontSize: 12,
+    fontWeight: "800",
+  },
+  lootPkgItemDoneBadge: {
+    backgroundColor: theme.colors.surface,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: theme.radius.pill,
+  },
+  lootPkgItemDoneText: {
+    fontSize: 11.5,
+    fontWeight: "800",
+    color: theme.colors.inkMuted,
+  },
+  importResultBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(24, 34, 47, 0.55)",
+    justifyContent: "center",
+    padding: 20,
+  },
+  importResultCard: {
+    backgroundColor: theme.colors.surface,
+    borderRadius: theme.radius.lg,
+    padding: 18,
+    gap: 12,
+    maxHeight: "80%",
+  },
+  importResultList: {
+    maxHeight: 340,
+  },
+  importResultItemRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 10,
+    padding: 10,
+    borderRadius: theme.radius.sm,
+    backgroundColor: theme.colors.bg,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+  },
   input: {
     borderWidth: 1,
     borderColor: theme.colors.border,
